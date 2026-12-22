@@ -172,7 +172,7 @@ int main(int argc,char**argv){
                 else{rewind(o);if(fscanf(o,"%d %d %d %d %d %d %f %f",&cash,&job,&ammo[0],&ammo[1],&ammo[2],&gun,&x,&y)==8)loaded=true;}
             }
             if(o)fclose(o);
-            if(loaded){if(ride>=0){cars[ride].driven=false;cars[ride].parked=true;ride=-1;}pos={x,y};if(Hit(pos,.5f))pos={200,210};if(job<5)goal={STORY[job].x,STORY[job].z};text="GAME LOADED";msg=2;}
+            if(loaded){if(ride>=0){cars[ride].driven=false;cars[ride].parked=true;ride=-1;}pos={x,y};xpNext=100+level*50;if(Hit(pos,.5f))pos={200,210};if(job<5)goal={STORY[job].x,STORY[job].z};text="GAME LOADED";msg=2;}
         }
         camYaw+=in.turn*2.2f*dt;
         if(ride>=0){
