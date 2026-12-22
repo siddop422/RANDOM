@@ -155,7 +155,7 @@ int main(int argc,char**argv){
             if(IsKeyPressed(KEY_F3))showFps=!showFps;
             if(IsKeyPressed(KEY_LEFT_BRACKET))mouseSensitivity=Clamp(mouseSensitivity*.8f,.0007f,.01f);
             if(IsKeyPressed(KEY_RIGHT_BRACKET))mouseSensitivity=Clamp(mouseSensitivity*1.25f,.0007f,.01f);
-            if(cursorCaptured){Vector2 md=GetMouseDelta();camYaw-=md.x*mouseSensitivity;camPitchOffset=Clamp(camPitchOffset-md.y*mouseSensitivity,-.65f,.65f);}
+            if(cursorCaptured){Vector2 md=GetMouseDelta();camYaw+=md.x*mouseSensitivity;camPitchOffset=Clamp(camPitchOffset-md.y*mouseSensitivity,-.65f,.65f);}
         }
         auto Crime=[&](){if(wanted<6)wanted++;calm=0;crime=true;};
         if(in.use){
@@ -187,7 +187,7 @@ int main(int argc,char**argv){
             if(o)fclose(o);
             if(loaded){if(ride>=0){cars[ride].driven=false;cars[ride].parked=true;ride=-1;}pos={x,y};xpNext=100+level*50;if(Hit(pos,.5f))pos={200,210};if(job<5)goal={STORY[job].x,STORY[job].z};text="GAME LOADED";msg=2;}
         }
-        camYaw-=in.turn*2.2f*dt;
+        camYaw+=in.turn*2.2f*dt;
         if(ride>=0){
             Car&c=cars[ride];
             if(c.hp<=0){c.v=0;text="VEHICLE WRECKED";msg=.4f;}
