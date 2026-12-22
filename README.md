@@ -1,21 +1,38 @@
 # Neon City
 
-A small 3D open-world city game built with C++ and raylib 5.5.
+A compact 3D open-city action game built with C++ and raylib 5.5.
 
-## Windows build
+## Windows release
 
-A Windows x64 executable is published automatically as a GitHub Release when the `main` branch is updated. The release includes `NeonCity.exe` and a ZIP containing the executable and this readme.
+Download the latest Windows x64 executable from the [GitHub Releases](https://github.com/siddop422/RANDOM/releases) page. The release includes `NeonCity.exe` and a portable ZIP.
 
 ## Controls
 
-- WASD: move / drive
-- Arrow keys: look
+- Mouse: rotate the third-person camera
+- Left mouse button: fire
+- Right mouse button: aim / zoom
+- WASD: move
+- Shift: sprint (uses stamina)
 - E: enter / exit a car
-- Space: shoot
-- 1–3: select weapon
-- B: buy at the safehouse
+- A / D: move sideways on foot or steer in a car
+- Arrow keys: rotate the camera
+- 1 / 2 / 3: select pistol, SMG, or shotgun
+- R: reload
+- B: buy ammunition at the safehouse
+- H: buy a medkit at the safehouse
+- J: restore armor at the safehouse
 - F5: save
 - F9: load
+- Escape: release / recapture the mouse
+
+## Gameplay systems
+
+- Third-person mouse-look camera, centered crosshair, zoom aiming, and crosshair-aligned hitscan fire.
+- Three weapons with individual magazine sizes, reload times, and reserve ammunition.
+- Sprint stamina, regenerating armor, health progression, XP, and level rewards.
+- A safehouse shop for ammo, healing, and armor.
+- Police pursuit, wanted levels, traffic, pedestrians, story missions, and save files.
+- Save format v2 preserves player progression and remains compatible with the original save format.
 
 ## Build from source
 
@@ -24,4 +41,4 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ```
 
-The build downloads raylib 5.5 through CMake FetchContent.
+CMake downloads raylib 5.5 through FetchContent when it is not already installed.
