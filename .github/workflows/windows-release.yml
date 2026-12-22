@@ -1,0 +1,52 @@
+name: Windows build and release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF
+
+      - name: Build Windows x64 executable
+        run: cmake --build build --config Release --parallel
+
+      - name: Prepare portable package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/NeonCity-Windows-x64 | Out-Null
+          Copy-Item build/Release/NeonCity.exe dist/NeonCity-Windows-x64/NeonCity.exe
+          Copy-Item README.md dist/NeonCity-Windows-x64/README.txt
+          Compress-Archive -Path dist/NeonCity-Windows-x64/* -DestinationPath dist/NeonCity-Windows-x64.zip -Force
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NeonCity-Windows-x64
+          path: |
+            build/Release/NeonCity.exe
+            dist/NeonCity-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: neon-city-v1.0.${{ github.run_number }}
+          name: Neon City v1.0.${{ github.run_number }}
+          target_commitish: main
+          generate_release_notes: true
+          files: |
+            build/Release/NeonCity.exe
+            dist/NeonCity-Windows-x64.zip
+          fail_on_unmatched_files: true
