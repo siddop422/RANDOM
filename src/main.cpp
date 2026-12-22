@@ -70,7 +70,12 @@ void Build(){
             boxes.push_back({cx+a*6.f,cz+b*6.f,rnd(8,11),rnd(8,11),rnd(6,14)+downtown*downtown*rnd(0,45),GetRandomValue(0,3)});
         }
         for(int k=0;k<3;k++){
-            Ped p{};p.bx=i;p.bz=j;p.k=1;p.p={rnd(i*B+7,i*B+33),j*B+6.2f};
+            Ped p{};p.bx=i;p.bz=j;p.k=GetRandomValue(0,3);
+            float x0=i*B+6.2f,x1=x0+27.6f,z0=j*B+6.2f,z1=z0+27.6f;
+            if(p.k==0)p.p={rnd(x0,x1),z0};
+            else if(p.k==1)p.p={x1,rnd(z0,z1)};
+            else if(p.k==2)p.p={rnd(x0,x1),z1};
+            else p.p={x0,rnd(z0,z1)};
             p.c={(unsigned char)GetRandomValue(50,240),(unsigned char)GetRandomValue(50,240),(unsigned char)GetRandomValue(50,240),255};
             peds.push_back(p);
         }
@@ -103,7 +108,9 @@ void Person(Vector2 p,float h,float ph,Color shirt,bool dead){
 }
 void DrawCar(const Car&c,bool siren){
     rlPushMatrix();rlTranslatef(c.p.x,0,c.p.y);rlRotatef(c.h*RAD2DEG,0,1,0);
-    Cube(0,.8f,0,2,.7f,4.2f,c.c);Cube(0,1.45f,-.3f,1.8f,.65f,2.1f,SKYBLUE);Cube(0,1.83f,-.3f,1.85f,.12f,2,c.cop?BLACK:c.c);
+    Color body=c.hp<100?ColorBrightness(c.c,-.45f*(1.0f-c.hp/100.0f)):c.c;
+    Cube(0,.8f,0,2,.7f,4.2f,body);Cube(0,1.45f,-.3f,1.8f,.65f,2.1f,SKYBLUE);Cube(0,1.83f,-.3f,1.85f,.12f,2,c.cop?BLACK:body);
+    if(c.hp<65&&((int)(GetTime()*8)%2==0))DrawSphere({0,2.15f,-1.25f},.25f+(65-c.hp)*.006f,Fade(GRAY,.45f));
     for(int a=-1;a<=1;a+=2){
         for(int b=-1;b<=1;b+=2)DrawCylinderEx({a*.85f,.45f,b*1.35f},{a*1.15f,.45f,b*1.35f},.45f,.45f,10,Shade({30,30,30,255}));
         DrawCube({a*.65f,.85f,2.12f},.4f,.25f,.05f,YELLOW);DrawCube({a*.65f,.85f,-2.12f},.4f,.25f,.05f,MAROON);
@@ -190,8 +197,16 @@ int main(int argc,char**argv){
             if(fabsf(c.v)>.1f)c.fuel=fmaxf(0,c.fuel-fabsf(c.v)*dt*.025f);
             c.h-=in.side*1.8f*dt*Clamp(c.v/10,-1,1);
             Vector2 n=Vector2Add(c.p,Vector2Scale(Fwd(c.h),c.v*dt));
-            if(Hit(n,1.4f)){c.hp=fmaxf(0,c.hp-fabsf(c.v)*.45f);c.v*=-.18f;if(c.hp<=0){c.v=0;text="VEHICLE WRECKED";msg=2;}}
-            else{driven+=Vector2Distance(c.p,n);c.p=n;}
+            int collisionCar=-1;
+            if(!Hit(n,1.4f))for(int j=0;j<(int)cars.size();j++){
+                if(j==ride||cars[j].driven)continue;
+                if(Vector2Distance(n,cars[j].p)<2.65f){collisionCar=j;break;}
+            }
+            if(Hit(n,1.4f)||collisionCar>=0){
+                float impact=fmaxf(4.0f,fabsf(c.v)*.45f);c.hp=fmaxf(0,c.hp-impact);
+                if(collisionCar>=0)cars[collisionCar].hp=fmaxf(0,cars[collisionCar].hp-impact*.55f);
+                c.v*=-.18f;if(c.hp<=0){c.v=0;text="VEHICLE WRECKED";msg=2;}else{text="COLLISION";msg=.6f;}
+            }else{driven+=Vector2Distance(c.p,n);c.p=n;}
             pos=c.p;yaw=Turn(yaw,c.h,4*dt);
         }else{
             Vector2 f=Fwd(camYaw),r={-f.y,f.x};
