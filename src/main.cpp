@@ -1,0 +1,290 @@
+#include "raylib.h"
+#include "raymath.h"
+#include "rlgl.h"
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <vector>
+constexpr int N=12; constexpr float B=40, W=N*B;
+struct Box{float x,z,w,d,h;int t;};
+struct Car{Vector2 p;float h,v;int ix,iz,dx,dz;Color c;bool cop,driven,parked;};
+struct Ped{Vector2 p;int bx,bz,k;float h,ph,dead,flee;Color c;};
+struct In{float fwd=0,side=0,turn=0;bool use=false,fire=false,save=false,load=false,buy=false;int gun=-1;};
+struct Gun{const char*name;float delay,range,spread;int hits;};
+const Gun GUNS[3]={{"PISTOL",.35f,35,2,1},{"SMG",.09f,30,2.5f,1},{"SHOTGUN",.8f,18,14,3}};
+struct Job{float x,z;const char*brief;int pay;};
+const Job STORY[5]={{240,280,"Mara: New in town? Meet me at the marker.",300},{80,80,"Mara: Grab the package in the old quarter.",500},{400,120,"Rook: Deliver it east. You need wheels.",800},{440,440,"Rook: The Kingpin knows. Reach the docks.",1200},{220,180,"Mara: Come home to the safehouse.",2000}};
+
+std::vector<Box> boxes; std::vector<Car> cars; std::vector<Ped> peds; std::vector<Vector3> trees;
+Texture2D tex[2][4]; float lt=1;
+float rnd(float a,float b){return a+(b-a)*GetRandomValue(0,10000)/10000.f;}
+Sound Synth(float f,float dur,float noise){
+    int n=(int)(22050*dur);static std::vector<short> d;d.assign(n,0);
+    for(int i=0;i<n;i++){float t=i/22050.f,env=1-(float)i/n;d[i]=(short)(9000*env*((1-noise)*sinf(2*PI*f*t)+noise*rnd(-1,1)));}
+    Wave w={(unsigned)n,22050,16,1,d.data()};return LoadSoundFromWave(w);
+}
+Color Shade(Color c){return {(unsigned char)(c.r*lt),(unsigned char)(c.g*lt),(unsigned char)(c.b*lt),c.a};}
+void Cube(float x,float y,float z,float w,float h,float d,Color c){DrawCube({x,y,z},w,h,d,Shade(c));}
+float Turn(float a,float t,float k){return a+atan2f(sinf(t-a),cosf(t-a))*k;}
+Vector2 Fwd(float h){return {sinf(h),cosf(h)};}
+bool Hit(Vector2 p,float r){
+    if(p.x<-6||p.y<-6||p.x>W+6||p.y>W+6)return true;
+    for(auto&b:boxes) if(fabsf(p.x-b.x)<b.w/2+r&&fabsf(p.y-b.z)<b.d/2+r)return true;
+    return false;
+}
+Vector2 Node(const Car&c){return {c.ix*B-c.dz*2.5f,c.iz*B+c.dx*2.5f};}
+void NextNode(Car&c,const Vector2*chase){
+    const int D[4][2]={{1,0},{-1,0},{0,1},{0,-1}};
+    int best=-1; float score=1e9f;
+    for(int i=0;i<4;i++){
+        int x=c.ix+D[i][0],z=c.iz+D[i][1];
+        if(x<0||z<0||x>N||z>N||(D[i][0]==-c.dx&&D[i][1]==-c.dz))continue;
+        float s=chase?Vector2Distance({x*B,z*B},*chase):rnd(0,100)-(D[i][0]==c.dx&&D[i][1]==c.dz?50:0);
+        if(s<score){score=s;best=i;}
+    }
+    if(best<0){c.dx=-c.dx;c.dz=-c.dz;}else{c.dx=D[best][0];c.dz=D[best][1];}
+    c.ix+=c.dx;c.iz+=c.dz;
+}
+Car Traffic(int x,int z,bool cop){
+    Car c{}; c.ix=x;c.iz=z;c.dx=x<N?1:-1;c.cop=cop;
+    Color pal[5]={RED,BLUE,GOLD,PURPLE,LIGHTGRAY}; c.c=cop?RAYWHITE:pal[GetRandomValue(0,4)];
+    c.p=Node(c);NextNode(c,nullptr);c.h=atan2f((float)c.dx,(float)c.dz);return c;
+}
+void Build(){
+    for(int n=0;n<2;n++)for(int s=0;s<4;s++){
+        Color wall[4]={{150,80,65,255},{175,170,155,255},{70,95,125,255},{190,150,95,255}};
+        Image im=GenImageColor(64,64,n?ColorBrightness(wall[s],-0.6f):wall[s]);
+        for(int y=0;y<4;y++)for(int x=0;x<4;x++)
+            ImageDrawRectangle(&im,x*16+3,y*16+3,10,10,n&&GetRandomValue(0,2)==0?Color{255,225,120,255}:(n?Color{20,25,40,255}:Color{130,190,220,255}));
+        tex[n][s]=LoadTextureFromImage(im);SetTextureWrap(tex[n][s],TEXTURE_WRAP_REPEAT);UnloadImage(im);
+    }
+    for(int i=0;i<N;i++)for(int j=0;j<N;j++){
+        float cx=i*B+20,cz=j*B+20;
+        if((i*7+j*3)%6==0){for(int t=0;t<8;t++)trees.push_back({cx+rnd(-11,11),0,cz+rnd(-11,11)});}
+        else if(i==5&&j==4){
+            boxes.push_back({220,173,14,.6f,5,1});boxes.push_back({213,180,.6f,14,5,1});boxes.push_back({227,180,.6f,14,5,1});
+            boxes.push_back({215.5f,187,5,.6f,5,1});boxes.push_back({224.5f,187,5,.6f,5,1});
+        }
+        else for(int a=-1;a<=1;a+=2)for(int b=-1;b<=1;b+=2){
+            float downtown=1-Vector2Distance({cx,cz},{W/2,W/2})/W;
+            boxes.push_back({cx+a*6.f,cz+b*6.f,rnd(8,11),rnd(8,11),rnd(6,14)+downtown*downtown*rnd(0,45),GetRandomValue(0,3)});
+        }
+        for(int k=0;k<3;k++){
+            Ped p{};p.bx=i;p.bz=j;p.k=1;p.p={rnd(i*B+7,i*B+33),j*B+6.2f};
+            p.c={(unsigned char)GetRandomValue(50,240),(unsigned char)GetRandomValue(50,240),(unsigned char)GetRandomValue(50,240),255};
+            peds.push_back(p);
+        }
+    }
+    for(int i=0;i<70;i++)cars.push_back(Traffic(GetRandomValue(0,N),GetRandomValue(0,N),false));
+}
+void Wall(float ax,float az,float bx,float bz,float h){
+    float u=Vector2Distance({ax,az},{bx,bz})/8,v=h/8;
+    rlTexCoord2f(0,v);rlVertex3f(ax,0,az);rlTexCoord2f(u,v);rlVertex3f(bx,0,bz);
+    rlTexCoord2f(u,0);rlVertex3f(bx,h,bz);rlTexCoord2f(0,0);rlVertex3f(ax,h,az);
+}
+void Building(const Box&b,bool night){
+    float x0=b.x-b.w/2,x1=b.x+b.w/2,z0=b.z-b.d/2,z1=b.z+b.d/2;
+    Color c=night?WHITE:Shade(WHITE);
+    rlSetTexture(tex[night][b.t].id);rlBegin(RL_QUADS);rlColor4ub(c.r,c.g,c.b,255);
+    Wall(x0,z1,x1,z1,b.h);Wall(x1,z1,x1,z0,b.h);Wall(x1,z0,x0,z0,b.h);Wall(x0,z0,x0,z1,b.h);
+    rlEnd();rlSetTexture(0);
+    Cube(b.x,b.h+.2f,b.z,b.w+.4f,.4f,b.d+.4f,DARKGRAY);
+}
+void Limb(float x,float y,float a,float w,float len,Color c){
+    rlPushMatrix();rlTranslatef(x,y,0);rlRotatef(a,1,0,0);Cube(0,-len/2,0,w,len,w,c);rlPopMatrix();
+}
+void Person(Vector2 p,float h,float ph,Color shirt,bool dead){
+    rlPushMatrix();rlTranslatef(p.x,0,p.y);rlRotatef(h*RAD2DEG,0,1,0);
+    if(dead){rlTranslatef(0,.3f,0);rlRotatef(-90,1,0,0);}
+    float s=sinf(ph)*35;
+    for(int i=-1;i<=1;i+=2){Limb(i*.18f,.9f,s*i,.25f,.9f,DARKBLUE);Limb(i*.47f,1.65f,-s*i,.2f,.75f,shirt);}
+    Cube(0,1.28f,0,.7f,.8f,.35f,shirt);Cube(0,1.93f,0,.42f,.42f,.42f,BEIGE);Cube(0,2.17f,-.03f,.46f,.14f,.48f,DARKBROWN);
+    rlPopMatrix();
+}
+void DrawCar(const Car&c,bool siren){
+    rlPushMatrix();rlTranslatef(c.p.x,0,c.p.y);rlRotatef(c.h*RAD2DEG,0,1,0);
+    Cube(0,.8f,0,2,.7f,4.2f,c.c);Cube(0,1.45f,-.3f,1.8f,.65f,2.1f,SKYBLUE);Cube(0,1.83f,-.3f,1.85f,.12f,2,c.cop?BLACK:c.c);
+    for(int a=-1;a<=1;a+=2){
+        for(int b=-1;b<=1;b+=2)DrawCylinderEx({a*.85f,.45f,b*1.35f},{a*1.15f,.45f,b*1.35f},.45f,.45f,10,Shade({30,30,30,255}));
+        DrawCube({a*.65f,.85f,2.12f},.4f,.25f,.05f,YELLOW);DrawCube({a*.65f,.85f,-2.12f},.4f,.25f,.05f,MAROON);
+    }
+    if(c.cop)DrawCube({0,2.02f,-.3f},1.2f,.25f,.4f,siren&&((int)(GetTime()*6)&1)?RED:BLUE);
+    rlPopMatrix();
+}
+int main(int argc,char**argv){
+    bool test=argc>1&&std::string(argv[1])=="--test";
+    SetConfigFlags(FLAG_MSAA_4X_HINT|FLAG_WINDOW_RESIZABLE);
+    InitWindow(1280,720,"Neon City");InitAudioDevice();SetTargetFPS(test?0:60);SetRandomSeed(7);Build();
+    Vector2 pos={200,210},goal={STORY[0].x,STORY[0].z};
+    float yaw=0,ph=0,health=100,calm=0,day=60,msg=0,arrest=0;int wanted=0,cash=0,ride=-1,frame=0,gun=0,job=0,ammo[3]={60,150,20};float cool=0;bool inShop=false,gunSw=false,saved=false,loaded=false,bought=false,jobDone=false,fired=false;
+    Sound sBang=Synth(90,.18f,.9f),sCash=Synth(880,.25f,0),sEng=Synth(70,.5f,.25f),sSiren=Synth(700,.4f,0);
+    const char*text="";
+    Car own{};own.p={202.5f,213};own.c=ORANGE;own.parked=true;cars.push_back(own);
+    bool entered=false,exited=false,crime=false,chased=false,solid=false;float moved=0,driven=0;Vector2 first=cars[0].p;
+    while(!WindowShouldClose()&&!(test&&frame>=1000)){
+        float dt=test?1.f/60:fminf(GetFrameTime(),.05f);frame++;day+=dt;msg-=dt;
+        In in;
+        if(test){
+            if(frame<25)in.fwd=1;
+            if(frame==30||frame==360)in.use=true;
+            if(frame>30&&frame<300)in.fwd=1;
+            if(frame>300&&frame<355)in.fwd=-1;
+            if(frame==400){Ped&p=peds[0];p.p=Vector2Add(pos,Vector2Scale(Fwd(yaw),8));p.dead=0;in.fire=true;}
+            if(frame==410)in.save=true;
+            if(frame==411)cash=-77;
+            if(frame==412)in.load=true;
+            if(frame==420)in.gun=2;
+            if(frame==905){wanted=0;if(ride>=0){cars[ride].driven=false;ride=-1;}pos={220,192};yaw=PI;cash=500;}
+            if(frame>905&&frame<960)in.fwd=1;
+            if(frame==961)in.buy=true;
+            if(frame==965)pos=goal;
+        }else{
+            in.fwd=(float)IsKeyDown(KEY_W)-IsKeyDown(KEY_S);in.side=(float)IsKeyDown(KEY_D)-IsKeyDown(KEY_A);
+            in.turn=(float)IsKeyDown(KEY_RIGHT)-IsKeyDown(KEY_LEFT);in.use=IsKeyPressed(KEY_E);in.fire=IsKeyDown(KEY_SPACE);in.save=IsKeyPressed(KEY_F5);in.load=IsKeyPressed(KEY_F9);in.buy=IsKeyPressed(KEY_B);
+            in.gun=IsKeyPressed(KEY_ONE)?0:IsKeyPressed(KEY_TWO)?1:IsKeyPressed(KEY_THREE)?2:-1;
+        }
+        auto Crime=[&](){if(wanted<6)wanted++;calm=0;crime=true;};
+        if(in.use){
+            if(ride>=0){
+                Car&c=cars[ride];Vector2 f=Fwd(c.h),out={c.p.x+f.y*2.5f,c.p.y-f.x*2.5f};
+                if(Hit(out,.5f))out={c.p.x-f.y*2.5f,c.p.y+f.x*2.5f};
+                if(!Hit(out,.5f)){pos=out;c.driven=false;c.parked=true;c.v=0;ride=-1;exited=true;}
+            }else for(int i=0;i<(int)cars.size();i++)if(Vector2Distance(pos,cars[i].p)<4.5f){
+                if(!cars[i].parked)Crime();
+                ride=i;cars[i].driven=true;cars[i].parked=false;yaw=cars[i].h;entered=true;break;
+            }
+        }
+        if(in.gun>=0){gun=in.gun;gunSw=gunSw||gun==2;}
+        cool-=dt;inShop=fabsf(pos.x-220)<6&&pos.y>174&&pos.y<186;
+        if(in.buy&&inShop&&cash>=200){cash-=200;ammo[0]+=30;ammo[1]+=60;ammo[2]+=10;health=100;PlaySound(sCash);bought=true;}
+        if(in.save){FILE*o=fopen("save.txt","w");if(o){fprintf(o,"%d %d %d %d %d %d %f %f",cash,job,ammo[0],ammo[1],ammo[2],gun,pos.x,pos.y);fclose(o);saved=true;text="GAME SAVED";msg=2;}}
+        if(in.load){FILE*o=fopen("save.txt","r");float x,y;
+            if(o&&fscanf(o,"%d %d %d %d %d %d %f %f",&cash,&job,&ammo[0],&ammo[1],&ammo[2],&gun,&x,&y)==8){
+                if(ride>=0){cars[ride].driven=false;cars[ride].parked=true;ride=-1;}
+                pos={x,y};if(Hit(pos,.5f))pos={200,210};if(job<5)goal={STORY[job].x,STORY[job].z};loaded=true;text="GAME LOADED";msg=2;}
+            if(o)fclose(o);}
+        yaw-=in.turn*2.2f*dt;
+        if(ride>=0){
+            Car&c=cars[ride];
+            c.v=Clamp(c.v+in.fwd*18*dt,-10,30);if(in.fwd==0)c.v*=1-dt;
+            c.h-=in.side*1.8f*dt*Clamp(c.v/10,-1,1);
+            Vector2 n=Vector2Add(c.p,Vector2Scale(Fwd(c.h),c.v*dt));
+            if(Hit(n,1.4f)){health-=fabsf(c.v)*.3f;c.v*=-.3f;}else{driven+=Vector2Distance(c.p,n);c.p=n;}
+            pos=c.p;yaw=Turn(yaw,c.h,4*dt);
+        }else{
+            Vector2 f=Fwd(yaw),r={-f.y,f.x};
+            Vector2 m=Vector2Add(Vector2Scale(f,in.fwd),Vector2Scale(r,in.side));
+            if(Vector2Length(m)>0){
+                m=Vector2Scale(Vector2Normalize(m),8*dt);ph+=dt*11;
+                if(!Hit({pos.x+m.x,pos.y},.5f))pos.x+=m.x;
+                if(!Hit({pos.x,pos.y+m.y},.5f))pos.y+=m.y;
+            }else ph=0;
+        }
+        if(Hit(pos,.1f))solid=true;
+        bool shot=in.fire&&ride<0&&cool<=0&&ammo[gun]>0;
+        if(shot){cool=GUNS[gun].delay;ammo[gun]--;PlaySound(sBang);fired=true;}
+        if(ride>=0&&!IsSoundPlaying(sEng)){SetSoundPitch(sEng,.8f+fabsf(cars[ride].v)/20);PlaySound(sEng);}
+        if(shot)for(auto&p:peds)if(Vector2Distance(p.p,pos)<30)p.flee=5;
+        if(shot){int left=GUNS[gun].hits;for(auto&p:peds){
+            if(left<=0)break;Vector2 d=Vector2Subtract(p.p,pos);float along=Vector2DotProduct(d,Fwd(yaw));
+            if(p.dead<=0&&along>0&&along<GUNS[gun].range&&Vector2Length(d)*Vector2Length(d)-along*along<GUNS[gun].spread){p.dead=8;cash+=20;Crime();left--;}
+        }}
+        int cops=0;for(auto&c:cars)cops+=c.cop;
+        if(wanted>0&&cops<wanted+1&&cops<7&&frame%60==0){
+            int x=(int)Clamp(roundf(pos.x/B)-1,0,N),z=(int)Clamp(roundf(pos.y/B)-1,0,N);
+            cars.push_back(Traffic(x,z,true));
+        }
+        bool near30=false,touching=false;
+        for(int i=0;i<(int)cars.size();i++){
+            Car&c=cars[i];if(c.driven||c.parked)continue;
+            float d=Vector2Distance(c.p,pos);bool chase=c.cop&&wanted>0;
+            if(chase&&d<30){near30=true;chased=true;if(!IsSoundPlaying(sSiren)){SetSoundPitch(sSiren,1+(frame/30%2)*.3f);PlaySound(sSiren);}}
+            if(chase&&d>150){Car n=Traffic((int)Clamp(roundf(pos.x/B)+1,0,N),(int)Clamp(roundf(pos.y/B)+1,0,N),true);c=n;continue;}
+            Vector2 target=Node(c);bool direct=chase&&d<22;if(direct)target=pos;
+            if(!direct&&Vector2Distance(c.p,target)<2){NextNode(c,chase?&pos:nullptr);target=Node(c);}
+            Vector2 to=Vector2Subtract(target,c.p);
+            c.h=Turn(c.h,atan2f(to.x,to.y),Clamp(8*dt,0,1));
+            bool stop=false;Vector2 ahead=Vector2Add(c.p,Vector2Scale(Fwd(c.h),4));
+            if(!chase){
+                if(Vector2Distance(ahead,pos)<3)stop=true;
+                for(int j=0;j<(int)cars.size();j++)if(j!=i&&Vector2Distance(ahead,cars[j].p)<2.5f&&cosf(c.h-cars[j].h)>.7f)stop=true;
+            }
+            c.v=stop?0:(chase?19.f:10.f);
+            float step=fminf(c.v*dt,Vector2Length(to));
+            Vector2 n=Vector2Add(c.p,Vector2Scale(Fwd(c.h),step));
+            if(!direct||!Hit(n,1))c.p=n;
+            if(chase&&Vector2Distance(c.p,pos)<3.5f){touching=true;if(ride>=0)health-=6*dt;}
+        }
+        for(auto&p:peds){
+            if(p.dead>0){p.dead-=dt;if(p.dead<=0)p.p={p.bx*B+6.2f,p.bz*B+6.2f};continue;}
+            float x0=p.bx*B+6.2f,x1=x0+27.6f,z0=p.bz*B+6.2f,z1=z0+27.6f;
+            Vector2 k[4]={{x0,z0},{x1,z0},{x1,z1},{x0,z1}};
+            Vector2 to=Vector2Subtract(k[p.k],p.p);float sp=p.flee>0?6.f:1.8f;p.flee-=dt;
+            if(Vector2Length(to)<.5f)p.k=(p.k+1)%4;
+            else{p.p=Vector2Add(p.p,Vector2Scale(Vector2Normalize(to),sp*dt));p.h=atan2f(to.x,to.y);p.ph+=sp*dt*4;}
+            if(ride>=0&&fabsf(cars[ride].v)>6&&Vector2Distance(p.p,pos)<2){p.dead=8;Crime();}
+        }
+        calm+=dt;if(wanted&&calm>20&&!near30){wanted=0;}
+        arrest=(touching&&ride<0)?arrest+dt:0;
+        if(health<=0||arrest>2){
+            text=health<=0?"WASTED":"BUSTED";msg=3;cash/=2;health=100;wanted=0;arrest=0;
+            if(ride>=0){cars[ride].driven=false;cars[ride].parked=true;ride=-1;}
+            pos={200,210};
+        }
+        if(Vector2Distance(pos,goal)<4&&(job!=2||ride>=0)){
+            int pay=job<5?STORY[job].pay:500;cash+=pay;text=TextFormat("MISSION PASSED +$%d",pay);msg=3;PlaySound(sCash);
+            if(job==0)jobDone=true;job++;
+            goal=job<5?Vector2{STORY[job].x,STORY[job].z}:Vector2{(float)GetRandomValue(0,N)*B,(float)GetRandomValue(0,N)*B};}
+
+        float sun=sinf(day*2*PI/240);lt=Clamp(.65f+sun*.6f,.35f,1);bool night=sun<-.2f;
+        float dist=ride>=0?13:9;Vector2 f=Fwd(yaw);
+        Vector2 cp={pos.x-f.x*dist,pos.y-f.y*dist};float ch=ride>=0?6:4.5f;
+        if(Hit(cp,.5f))ch+=8;
+        Camera3D cam={{cp.x,ch,cp.y},{pos.x+f.x*4,1.5f,pos.y+f.y*4},{0,1,0},65,CAMERA_PERSPECTIVE};
+        auto Seen=[&](float x,float z,float r){return Vector2Distance(pos,{x,z})<r;};
+        BeginDrawing();ClearBackground(Shade(SKYBLUE));BeginMode3D(cam);
+        Cube(W/2,-1.2f,W/2,W+400,1,W+400,{40,100,170,255});
+        Cube(W/2,-.45f,W/2,W+14,.8f,W+14,{55,58,62,255});
+        for(int i=0;i<N;i++)for(int j=0;j<N;j++)if(Seen(i*B+20,j*B+20,260))
+            Cube(i*B+20,0,j*B+20,30,.14f,30,(i*7+j*3)%6==0?Color{65,140,60,255}:Color{150,150,145,255});
+        for(int i=0;i<=N;i++)for(float s=3;s<W;s+=6){
+            if(fmodf(s,B)<6||fmodf(s,B)>34)continue;
+            if(Seen(i*B,s,120))Cube(i*B,0,s,.25f,.08f,2.5f,GOLD);
+            if(Seen(s,i*B,120))Cube(s,0,i*B,2.5f,.08f,.25f,GOLD);
+        }
+        for(auto&b:boxes)if(Seen(b.x,b.z,260))Building(b,night);
+        for(auto&t:trees)if(Seen(t.x,t.z,200)){
+            Cube(t.x,1.3f,t.z,.6f,2.6f,.6f,BROWN);
+            float sway=sinf(day*2+t.x)*.15f;
+            Cube(t.x+sway,3.4f,t.z,2.8f,2,2.8f,DARKGREEN);Cube(t.x+sway*1.5f,4.9f,t.z,1.7f,1.2f,1.7f,GREEN);
+        }
+        for(auto&c:cars)if(Seen(c.p.x,c.p.y,180))DrawCar(c,wanted>0);
+        for(auto&p:peds)if(Seen(p.p.x,p.p.y,110))Person(p.p,p.h,p.ph,p.c,p.dead>0);
+        if(ride<0)Person(pos,yaw,ph,MAROON,false);
+        if(shot||(test&&frame==400))DrawLine3D({pos.x,1.5f,pos.y},{pos.x+f.x*35,1.5f,pos.y+f.y*35},YELLOW);
+        Cube(220,.6f,174.5f,6,1.2f,1.2f,BROWN);Cube(216,.5f,177,1.5f,1,1.5f,DARKGREEN);Cube(224,.5f,177,1.5f,1,1.5f,DARKGREEN);Cube(220,.12f,180,10,.05f,8,MAROON);
+        DrawCylinder({goal.x,0,goal.y},2,2,20,16,Fade(GOLD,.4f));
+        EndMode3D();
+        DrawText(TextFormat("$%d   HEALTH %d",cash,(int)health),20,20,28,WHITE);
+        DrawText(TextFormat("WANTED %.*s",wanted,"******"),20,54,28,GOLD);
+        DrawText(TextFormat("%s  AMMO %d  [1-3] gun  F5 save F9 load",GUNS[gun].name,ammo[gun]),20,88,22,WHITE);
+        DrawText(job<5?STORY[job].brief:"Free roam: reach the beacon for cash",20,GetScreenHeight()-62,22,GOLD);
+        if(inShop)DrawText("SAFEHOUSE SHOP: press B ($200) = ammo + full health",GetScreenWidth()/2-250,GetScreenHeight()-100,22,GREEN);
+        DrawText("WASD move  Arrows look  E car  Space shoot",20,GetScreenHeight()-30,20,WHITE);
+        int mx=GetScreenWidth()-180,my=20;float s=160/W;
+        DrawRectangle(mx-8,my-8,176,176,Fade(BLACK,.6f));
+        for(int i=0;i<=N;i++){DrawLine(mx+i*B*s,my,mx+i*B*s,my+160,GRAY);DrawLine(mx,my+i*B*s,mx+160,my+i*B*s,GRAY);}
+        auto Dot=[&](Vector2 p,Color c){DrawCircle(mx+160-p.x*s,my+160-p.y*s,4,c);};
+        Dot(goal,GOLD);for(auto&c:cars)if(c.cop)Dot(c.p,BLUE);Dot(pos,RED);
+        if(msg>0)DrawText(text,GetScreenWidth()/2-MeasureText(text,50)/2,200,50,GOLD);
+        EndDrawing();
+        if(test&&(frame==200||frame==899||frame==960))TakeScreenshot(frame==200?"drive.png":frame==899?"chase.png":"shop.png");
+    }
+    moved=Vector2Distance(first,cars[0].p);
+    CloseAudioDevice();CloseWindow();
+    if(!test)return 0;
+    bool ok[]={entered,driven>30,exited,crime,chased,moved>5,!solid,fired,saved&&loaded&&cash>=0,gunSw,bought&&ammo[2]>=10,jobDone&&job==1,inShop||bought};
+    const char*name[]={"enter car","drive","exit car","wanted on crime","police chase","traffic moves","no clipping","shooting uses ammo","save/load","weapon switch","enter shop and buy","story mission","shop reachable"};
+    int bad=0;for(int i=0;i<13;i++){printf("%s %s\n",ok[i]?"PASS":"FAIL",name[i]);bad+=!ok[i];}
+    return bad;
+}
