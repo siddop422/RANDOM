@@ -116,7 +116,7 @@ int main(int argc,char**argv){
     SetConfigFlags(FLAG_MSAA_4X_HINT|FLAG_WINDOW_RESIZABLE);
     InitWindow(1280,720,"Neon City");InitAudioDevice();SetTargetFPS(test?0:60);SetRandomSeed(7);Build();
     Vector2 pos={200,210},goal={STORY[0].x,STORY[0].z};
-    float yaw=0,camYaw=0,camPitchOffset=0,ph=0,health=100,maxHealth=100,armor=25,stamina=100,calm=0,day=60,msg=0,arrest=0,reloadTimer=0;int wanted=0,cash=0,ride=-1,frame=0,gun=0,job=0,ammo[3]={12,30,6},reserve[3]={60,150,24},level=1,xp=0,xpNext=100;float cool=0;bool inShop=false,gunSw=false,saved=false,loaded=false,bought=false,jobDone=false,fired=false,cursorCaptured=true;
+    float yaw=0,camYaw=0,camPitchOffset=0,ph=0,health=100,maxHealth=100,armor=25,stamina=100,calm=0,day=60,msg=0,arrest=0,reloadTimer=0;int wanted=0,cash=0,ride=-1,frame=0,gun=0,job=0,ammo[3]={12,30,6},reserve[3]={60,150,24},level=1,xp=0,xpNext=100,reloadingGun=0;float cool=0;bool inShop=false,gunSw=false,saved=false,loaded=false,bought=false,jobDone=false,fired=false,cursorCaptured=true;
     Sound sBang=Synth(90,.18f,.9f),sCash=Synth(880,.25f,0),sEng=Synth(70,.5f,.25f),sSiren=Synth(700,.4f,0);
     const char*text="";
     Car own{};own.p={202.5f,213};own.c=ORANGE;own.parked=true;cars.push_back(own);
@@ -141,7 +141,7 @@ int main(int argc,char**argv){
             if(frame==965)pos=goal;
         }else{
             in.fwd=(float)IsKeyDown(KEY_W)-IsKeyDown(KEY_S);in.side=(float)IsKeyDown(KEY_D)-IsKeyDown(KEY_A);
-            in.turn=(float)IsKeyDown(KEY_RIGHT)-IsKeyDown(KEY_LEFT);in.use=IsKeyPressed(KEY_E);in.fire=IsMouseButtonDown(MOUSE_BUTTON_LEFT);in.aim=IsMouseButtonDown(MOUSE_BUTTON_RIGHT);in.sprint=IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT);in.reload=IsKeyPressed(KEY_R);in.save=IsKeyPressed(KEY_F5);in.load=IsKeyPressed(KEY_F9);in.buy=IsKeyPressed(KEY_B);in.heal=IsKeyPressed(KEY_H);in.armorBuy=IsKeyPressed(KEY_J);
+            in.turn=(float)IsKeyDown(KEY_RIGHT)-IsKeyDown(KEY_LEFT);in.use=IsKeyPressed(KEY_E);in.fire=IsMouseButtonDown(MOUSE_BUTTON_LEFT)||IsKeyDown(KEY_SPACE);in.aim=IsMouseButtonDown(MOUSE_BUTTON_RIGHT);in.sprint=IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT);in.reload=IsKeyPressed(KEY_R);in.save=IsKeyPressed(KEY_F5);in.load=IsKeyPressed(KEY_F9);in.buy=IsKeyPressed(KEY_B);in.heal=IsKeyPressed(KEY_H);in.armorBuy=IsKeyPressed(KEY_J);
             in.gun=IsKeyPressed(KEY_ONE)?0:IsKeyPressed(KEY_TWO)?1:IsKeyPressed(KEY_THREE)?2:-1;
             if(IsKeyPressed(KEY_ESCAPE)){cursorCaptured=!cursorCaptured;if(cursorCaptured)DisableCursor();else EnableCursor();}
             if(cursorCaptured){Vector2 md=GetMouseDelta();camYaw+=md.x*.0028f;camPitchOffset=Clamp(camPitchOffset-md.y*.0024f,-.42f,.12f);}
@@ -159,16 +159,16 @@ int main(int argc,char**argv){
         }
         if(in.gun>=0){gun=in.gun;gunSw=gunSw||gun==2;}
         cool-=dt;inShop=fabsf(pos.x-220)<6&&pos.y>174&&pos.y<186;
-        if(reloadTimer>0){reloadTimer-=dt;if(reloadTimer<=0){int need=GUNS[gun].mag-ammo[gun];int take=(int)fminf((float)need,(float)reserve[gun]);ammo[gun]+=take;reserve[gun]-=take;reloadTimer=0;text="RELOADED";msg=1.2f;}}
-        if(in.reload&&reloadTimer<=0&&ammo[gun]<GUNS[gun].mag&&reserve[gun]>0){reloadTimer=GUNS[gun].reload;text="RELOADING";msg=1.0f;}
+        if(reloadTimer>0){reloadTimer-=dt;if(reloadTimer<=0){int need=GUNS[reloadingGun].mag-ammo[reloadingGun];int take=(int)fminf((float)need,(float)reserve[reloadingGun]);ammo[reloadingGun]+=take;reserve[reloadingGun]-=take;reloadTimer=0;text="RELOADED";msg=1.2f;}}
+        if(in.reload&&reloadTimer<=0&&ammo[gun]<GUNS[gun].mag&&reserve[gun]>0){reloadingGun=gun;reloadTimer=GUNS[reloadingGun].reload;text="RELOADING";msg=1.0f;}
         if(in.buy&&inShop&&cash>=200){cash-=200;reserve[0]+=36;reserve[1]+=90;reserve[2]+=18;PlaySound(sCash);bought=true;text="AMMO RESTOCKED";msg=1.6f;}
         if(in.heal&&inShop&&cash>=150&&health<maxHealth){cash-=150;health=maxHealth;PlaySound(sCash);text="MEDKIT USED";msg=1.6f;}
         if(in.armorBuy&&inShop&&cash>=250&&armor<100){cash-=250;armor=100;PlaySound(sCash);text="ARMOR RESTORED";msg=1.6f;}
         stamina=Clamp(stamina+(in.sprint&&ride<0&&in.fwd>0&&stamina>0?-24.0f:15.0f)*dt,0,100);
-        if(in.save){FILE*o=fopen("save.txt","w");if(o){fprintf(o,"2 %d %d %d %d %d %d %f %f %d %d %d %d %d %f %f %f %f",cash,job,ammo[0],ammo[1],ammo[2],gun,pos.x,pos.y,reserve[0],reserve[1],reserve[2],level,xp,maxHealth,health,armor,stamina);fclose(o);saved=true;text="GAME SAVED";msg=2;}}
-        if(in.load){FILE*o=fopen("save.txt","r");float x,y;int ver=0;
-            if(o&&fscanf(o,"%d",&ver)==1){
-                if(ver==2){if(fscanf(o,"%d %d %d %d %d %d %f %f %d %d %d %d %d %f %f %f %f",&cash,&job,&ammo[0],&ammo[1],&ammo[2],&gun,&x,&y,&reserve[0],&reserve[1],&reserve[2],&level,&xp,&maxHealth,&health,&armor,&stamina)==17)loaded=true;}
+        if(in.save){FILE*o=fopen("save.txt","w");if(o){fprintf(o,"NEON2 %d %d %d %d %d %d %f %f %d %d %d %d %d %f %f %f %f",cash,job,ammo[0],ammo[1],ammo[2],gun,pos.x,pos.y,reserve[0],reserve[1],reserve[2],level,xp,maxHealth,health,armor,stamina);fclose(o);saved=true;text="GAME SAVED";msg=2;}}
+        if(in.load){FILE*o=fopen("save.txt","r");float x,y;char signature[16]={};loaded=false;
+            if(o&&fscanf(o,"%15s",signature)==1){
+                if(signature[0]=='N'){if(fscanf(o,"%d %d %d %d %d %d %f %f %d %d %d %d %d %f %f %f %f",&cash,&job,&ammo[0],&ammo[1],&ammo[2],&gun,&x,&y,&reserve[0],&reserve[1],&reserve[2],&level,&xp,&maxHealth,&health,&armor,&stamina)==17)loaded=true;}
                 else{rewind(o);if(fscanf(o,"%d %d %d %d %d %d %f %f",&cash,&job,&ammo[0],&ammo[1],&ammo[2],&gun,&x,&y)==8)loaded=true;}
             }
             if(o)fclose(o);
