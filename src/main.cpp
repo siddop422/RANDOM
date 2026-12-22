@@ -9,7 +9,7 @@ constexpr int N=12; constexpr float B=40, W=N*B;
 struct Box{float x,z,w,d,h;int t;};
 struct Car{Vector2 p;float h,v,hp=100,fuel=100;int ix,iz,dx,dz;Color c;bool cop,driven,parked;};
 struct Ped{Vector2 p;int bx,bz,k;float h,ph,dead,flee;Color c;};
-struct In{float fwd=0,side=0,turn=0;bool use=false,fire=false,save=false,load=false,buy=false,reload=false,sprint=false,aim=false,heal=false,armorBuy=false,repair=false,refuel=false;int gun=-1;};
+struct In{float fwd=0,side=0,turn=0;bool use=false,fire=false,save=false,load=false,buy=false,reload=false,sprint=false,aim=false,heal=false,armorBuy=false,repair=false,refuel=false,brake=false;int gun=-1;};
 struct Gun{const char*name;float delay,range,spread;int hits,mag;float reload;};
 const Gun GUNS[3]={{"PISTOL",.35f,35,2,1,12,1.0f},{"SMG",.09f,30,2.5f,1,30,1.35f},{"SHOTGUN",.8f,18,14,3,6,1.6f}};
 struct Job{float x,z;const char*brief;int pay;};
@@ -116,7 +116,7 @@ int main(int argc,char**argv){
     SetConfigFlags(FLAG_MSAA_4X_HINT|FLAG_WINDOW_RESIZABLE);
     InitWindow(1280,720,"Neon City");InitAudioDevice();SetTargetFPS(test?0:60);SetRandomSeed(7);Build();
     Vector2 pos={200,210},goal={STORY[0].x,STORY[0].z};
-    float yaw=0,camYaw=0,camPitchOffset=0,ph=0,health=100,maxHealth=100,armor=25,stamina=100,calm=0,day=60,msg=0,arrest=0,reloadTimer=0;int wanted=0,cash=0,ride=-1,frame=0,gun=0,job=0,ammo[3]={12,30,6},reserve[3]={60,150,24},level=1,xp=0,xpNext=100,reloadingGun=0;float cool=0;bool inShop=false,gunSw=false,saved=false,loaded=false,bought=false,jobDone=false,fired=false,cursorCaptured=true;
+    float yaw=0,camYaw=0,camPitchOffset=0,ph=0,health=100,maxHealth=100,armor=25,stamina=100,calm=0,day=60,msg=0,arrest=0,reloadTimer=0;int wanted=0,cash=0,ride=-1,frame=0,gun=0,job=0,ammo[3]={12,30,6},reserve[3]={60,150,24},level=1,xp=0,xpNext=100,reloadingGun=0;float cool=0;bool inShop=false,gunSw=false,saved=false,loaded=false,bought=false,jobDone=false,fired=false,cursorCaptured=true,showMap=true,showFps=true;float mouseSensitivity=.0028f;
     Sound sBang=Synth(90,.18f,.9f),sCash=Synth(880,.25f,0),sEng=Synth(70,.5f,.25f),sSiren=Synth(700,.4f,0);
     const char*text="";
     Car own{};own.p={202.5f,213};own.c=ORANGE;own.hp=100;own.fuel=100;own.parked=true;cars.push_back(own);
@@ -141,10 +141,14 @@ int main(int argc,char**argv){
             if(frame==965)pos=goal;
         }else{
             in.fwd=(float)IsKeyDown(KEY_W)-IsKeyDown(KEY_S);in.side=(float)IsKeyDown(KEY_D)-IsKeyDown(KEY_A);
-            in.turn=(float)IsKeyDown(KEY_RIGHT)-IsKeyDown(KEY_LEFT);in.use=IsKeyPressed(KEY_E);in.fire=IsMouseButtonDown(MOUSE_BUTTON_LEFT)||IsKeyDown(KEY_SPACE);in.aim=IsMouseButtonDown(MOUSE_BUTTON_RIGHT);in.sprint=IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT);in.reload=IsKeyPressed(KEY_R);in.save=IsKeyPressed(KEY_F5);in.load=IsKeyPressed(KEY_F9);in.buy=IsKeyPressed(KEY_B);in.heal=IsKeyPressed(KEY_H);in.armorBuy=IsKeyPressed(KEY_J);in.repair=IsKeyPressed(KEY_K);in.refuel=IsKeyPressed(KEY_U);
+            in.turn=(float)IsKeyDown(KEY_RIGHT)-IsKeyDown(KEY_LEFT);in.use=IsKeyPressed(KEY_E);in.fire=IsMouseButtonDown(MOUSE_BUTTON_LEFT)||IsKeyDown(KEY_SPACE);in.brake=IsKeyDown(KEY_SPACE);in.aim=IsMouseButtonDown(MOUSE_BUTTON_RIGHT);in.sprint=IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT);in.reload=IsKeyPressed(KEY_R);in.save=IsKeyPressed(KEY_F5);in.load=IsKeyPressed(KEY_F9);in.buy=IsKeyPressed(KEY_B);in.heal=IsKeyPressed(KEY_H);in.armorBuy=IsKeyPressed(KEY_J);in.repair=IsKeyPressed(KEY_K);in.refuel=IsKeyPressed(KEY_U);
             in.gun=IsKeyPressed(KEY_ONE)?0:IsKeyPressed(KEY_TWO)?1:IsKeyPressed(KEY_THREE)?2:-1;
             if(IsKeyPressed(KEY_ESCAPE)){cursorCaptured=!cursorCaptured;if(cursorCaptured)DisableCursor();else EnableCursor();}
-            if(cursorCaptured){Vector2 md=GetMouseDelta();camYaw-=md.x*.0028f;camPitchOffset=Clamp(camPitchOffset-md.y*.0024f,-.65f,.65f);}
+            if(IsKeyPressed(KEY_M))showMap=!showMap;
+            if(IsKeyPressed(KEY_F3))showFps=!showFps;
+            if(IsKeyPressed(KEY_LEFT_BRACKET))mouseSensitivity=Clamp(mouseSensitivity*.8f,.0007f,.01f);
+            if(IsKeyPressed(KEY_RIGHT_BRACKET))mouseSensitivity=Clamp(mouseSensitivity*1.25f,.0007f,.01f);
+            if(cursorCaptured){Vector2 md=GetMouseDelta();camYaw-=md.x*mouseSensitivity;camPitchOffset=Clamp(camPitchOffset-md.y*mouseSensitivity,-.65f,.65f);}
         }
         auto Crime=[&](){if(wanted<6)wanted++;calm=0;crime=true;};
         if(in.use){
@@ -180,6 +184,7 @@ int main(int argc,char**argv){
         if(ride>=0){
             Car&c=cars[ride];
             if(c.hp<=0){c.v=0;text="VEHICLE WRECKED";msg=.4f;}
+            else if(in.brake){c.v*=fmaxf(0,1-11.0f*dt);}
             else if(fabsf(in.fwd)>.01f&&c.fuel<=0){c.v*=fmaxf(0,1-3*dt);text="OUT OF FUEL";msg=.4f;}
             else{float topSpeed=30.0f*(.25f+.75f*c.hp/100.0f);c.v=Clamp(c.v+in.fwd*18*dt,-topSpeed*.34f,topSpeed);if(in.fwd==0)c.v*=1-dt;}
             if(fabsf(c.v)>.1f)c.fuel=fmaxf(0,c.fuel-fabsf(c.v)*dt*.025f);
@@ -211,10 +216,18 @@ int main(int argc,char**argv){
         Ray aimRay=GetMouseRay({GetScreenWidth()/2.0f,GetScreenHeight()/2.0f},cam);
         Vector2 aimDir=Vector2Normalize({aimRay.direction.x,aimRay.direction.z});
         if(Vector2Length(aimDir)<.1f)aimDir=Fwd(camYaw);
+        float nearestCover=GUNS[gun].range;
+        for(const auto&b:boxes){
+            if(Vector2Distance(pos,{b.x,b.z})>GUNS[gun].range+fmaxf(b.w,b.d))continue;
+            BoundingBox wall={{b.x-b.w*.5f,0,b.z-b.d*.5f},{b.x+b.w*.5f,b.h,b.z+b.d*.5f}};
+            RayCollision wallHit=GetRayCollisionBox(aimRay,wall);
+            if(wallHit.hit&&wallHit.distance>0)nearestCover=fminf(nearestCover,wallHit.distance);
+        }
         bool crosshairTarget=false;
         for(const auto&p:peds)if(p.dead<=0){
             BoundingBox body={{p.p.x-.42f,.15f,p.p.y-.36f},{p.p.x+.42f,2.25f,p.p.y+.36f}};
-            if(GetRayCollisionBox(aimRay,body).hit){crosshairTarget=true;break;}
+            RayCollision bodyHit=GetRayCollisionBox(aimRay,body);
+            if(bodyHit.hit&&bodyHit.distance>0&&bodyHit.distance<nearestCover){crosshairTarget=true;break;}
         }
         bool shot=in.fire&&ride<0&&cool<=0&&ammo[gun]>0&&reloadTimer<=0;
         if(shot){cool=GUNS[gun].delay;ammo[gun]--;PlaySound(sBang);fired=true;yaw=atan2f(aimDir.x,aimDir.y);}
@@ -225,8 +238,8 @@ int main(int argc,char**argv){
                 if(left<=0)break;if(p.dead>0)continue;
                 BoundingBox body={{p.p.x-.42f-pad,.12f-pad,p.p.y-.36f-pad},{p.p.x+.42f+pad,2.25f+pad,p.p.y+.36f+pad}};
                 RayCollision hit=GetRayCollisionBox(aimRay,body);
-                if(hit.hit&&hit.distance>0&&hit.distance<GUNS[gun].range){
-                    p.dead=8;cash+=20;Crime();xp+=25;
+                if(hit.hit&&hit.distance>0&&hit.distance<nearestCover&&hit.distance<GUNS[gun].range){
+                    p.dead=8;cash+=20;text="HIT  +$20";msg=.7f;Crime();xp+=25;
                     while(xp>=xpNext){xp-=xpNext;level++;xpNext=100+level*50;maxHealth+=10;health=fminf(maxHealth,health+25);armor=fminf(100,armor+10);cash+=100;text="LEVEL UP! +$100";msg=2.2f;}
                     left--;
                 }
@@ -260,6 +273,7 @@ int main(int argc,char**argv){
         }
         for(auto&p:peds){
             if(p.dead>0){p.dead-=dt;if(p.dead<=0)p.p={p.bx*B+6.2f,p.bz*B+6.2f};continue;}
+            if(Vector2Distance(p.p,pos)>135.0f){p.flee=0;continue;}
             float x0=p.bx*B+6.2f,x1=x0+27.6f,z0=p.bz*B+6.2f,z1=z0+27.6f;
             Vector2 k[4]={{x0,z0},{x1,z0},{x1,z1},{x0,z1}};
             Vector2 to=Vector2Subtract(k[p.k],p.p);float sp=p.flee>0?6.f:1.8f;p.flee-=dt;
@@ -314,15 +328,20 @@ int main(int argc,char**argv){
         DrawText(job<5?STORY[job].brief:"Free roam: reach the beacon for cash",20,GetScreenHeight()-76,20,GOLD);
         if(inShop)DrawText("SAFEHOUSE  |  B ammo $200  H medkit $150  J armor $250  K repair $250  U fuel $150",GetScreenWidth()/2-430,GetScreenHeight()-112,18,GREEN);
         if(ride>=0)DrawText(TextFormat("CAR  CONDITION %d%%   FUEL %d%%",(int)cars[ride].hp,(int)cars[ride].fuel),20,127,18,ORANGE);
-        DrawText("WASD move  Mouse look  LMB fire  RMB aim  Shift sprint  E car  ESC cursor",20,GetScreenHeight()-35,17,WHITE);
+        DrawText("WASD move  Mouse look  LMB fire  RMB aim  Shift sprint  Space brake  E car  ESC cursor",20,GetScreenHeight()-35,16,WHITE);
+        DrawText(TextFormat("MOUSE SENS %.4f  [ / ] adjust  M map  F3 FPS",mouseSensitivity),20,145,16,LIGHTGRAY);
+        DrawText(TextFormat("OBJECTIVE DISTANCE  %.0f m",Vector2Distance(pos,goal)),20,168,17,GOLD);
+        if(showFps)DrawFPS(GetScreenWidth()-92,GetScreenHeight()-30);
         int cx=GetScreenWidth()/2,cy=GetScreenHeight()/2;Color cross=reloadTimer>0?ORANGE:WHITE;
         if(crosshairTarget)cross=RED;
         DrawCircleLines(cx,cy,7,cross);DrawLine(cx-17,cy,cx-9,cy,cross);DrawLine(cx+9,cy,cx+17,cy,cross);DrawLine(cx,cy-17,cx,cy-9,cross);DrawLine(cx,cy+9,cx,cy+17,cross);DrawCircle(cx,cy,1,cross);
-        int mx=GetScreenWidth()-180,my=20;float s=160/W;
-        DrawRectangle(mx-8,my-8,176,176,Fade(BLACK,.6f));
-        for(int i=0;i<=N;i++){DrawLine(mx+i*B*s,my,mx+i*B*s,my+160,GRAY);DrawLine(mx,my+i*B*s,mx+160,my+i*B*s,GRAY);}
-        auto Dot=[&](Vector2 p,Color c){DrawCircle(mx+160-p.x*s,my+160-p.y*s,4,c);};
-        Dot(goal,GOLD);for(auto&c:cars)if(c.cop)Dot(c.p,BLUE);Dot(pos,RED);
+        if(showMap){
+            int mx=GetScreenWidth()-180,my=20;float s=160/W;
+            DrawRectangle(mx-8,my-8,176,176,Fade(BLACK,.6f));
+            for(int i=0;i<=N;i++){DrawLine(mx+i*B*s,my,mx+i*B*s,my+160,GRAY);DrawLine(mx,my+i*B*s,mx+160,my+i*B*s,GRAY);}
+            auto Dot=[&](Vector2 p,Color c){DrawCircle(mx+p.x*s,my+p.y*s,4,c);};
+            Dot(goal,GOLD);for(auto&c:cars)if(c.cop)Dot(c.p,BLUE);Dot(pos,RED);
+        }
         if(msg>0)DrawText(text,GetScreenWidth()/2-MeasureText(text,50)/2,200,50,GOLD);
         EndDrawing();
         if(test&&(frame==200||frame==899||frame==960))TakeScreenshot(frame==200?"drive.png":frame==899?"chase.png":"shop.png");
