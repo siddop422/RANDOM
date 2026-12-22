@@ -144,7 +144,7 @@ int main(int argc,char**argv){
             in.turn=(float)IsKeyDown(KEY_RIGHT)-IsKeyDown(KEY_LEFT);in.use=IsKeyPressed(KEY_E);in.fire=IsMouseButtonDown(MOUSE_BUTTON_LEFT)||IsKeyDown(KEY_SPACE);in.aim=IsMouseButtonDown(MOUSE_BUTTON_RIGHT);in.sprint=IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT);in.reload=IsKeyPressed(KEY_R);in.save=IsKeyPressed(KEY_F5);in.load=IsKeyPressed(KEY_F9);in.buy=IsKeyPressed(KEY_B);in.heal=IsKeyPressed(KEY_H);in.armorBuy=IsKeyPressed(KEY_J);in.repair=IsKeyPressed(KEY_K);in.refuel=IsKeyPressed(KEY_U);
             in.gun=IsKeyPressed(KEY_ONE)?0:IsKeyPressed(KEY_TWO)?1:IsKeyPressed(KEY_THREE)?2:-1;
             if(IsKeyPressed(KEY_ESCAPE)){cursorCaptured=!cursorCaptured;if(cursorCaptured)DisableCursor();else EnableCursor();}
-            if(cursorCaptured){Vector2 md=GetMouseDelta();camYaw-=md.x*.0028f;camPitchOffset=Clamp(camPitchOffset+md.y*.0024f,-.65f,.45f);}
+            if(cursorCaptured){Vector2 md=GetMouseDelta();camYaw-=md.x*.0028f;camPitchOffset=Clamp(camPitchOffset-md.y*.0024f,-.65f,.65f);}
         }
         auto Crime=[&](){if(wanted<6)wanted++;calm=0;crime=true;};
         if(in.use){
@@ -179,8 +179,9 @@ int main(int argc,char**argv){
         camYaw-=in.turn*2.2f*dt;
         if(ride>=0){
             Car&c=cars[ride];
-            if(in.fwd>0&&c.fuel<=0){c.v*=fmaxf(0,1-3*dt);text="OUT OF FUEL";msg=.4f;}
-            else{c.v=Clamp(c.v+in.fwd*18*dt,-10,30);if(in.fwd==0)c.v*=1-dt;}
+            if(c.hp<=0){c.v=0;text="VEHICLE WRECKED";msg=.4f;}
+            else if(fabsf(in.fwd)>.01f&&c.fuel<=0){c.v*=fmaxf(0,1-3*dt);text="OUT OF FUEL";msg=.4f;}
+            else{float topSpeed=30.0f*(.25f+.75f*c.hp/100.0f);c.v=Clamp(c.v+in.fwd*18*dt,-topSpeed*.34f,topSpeed);if(in.fwd==0)c.v*=1-dt;}
             if(fabsf(c.v)>.1f)c.fuel=fmaxf(0,c.fuel-fabsf(c.v)*dt*.025f);
             c.h-=in.side*1.8f*dt*Clamp(c.v/10,-1,1);
             Vector2 n=Vector2Add(c.p,Vector2Scale(Fwd(c.h),c.v*dt));
@@ -199,12 +200,13 @@ int main(int argc,char**argv){
         }
         if(Hit(pos,.1f))solid=true;
         float camDistance=ride>=0?14.0f:(in.aim?5.5f:9.0f);
-        float basePitch=-atan2f(3.5f,camDistance+12.0f);
-        float cameraPitch=Clamp(basePitch+camPitchOffset,-.58f,-.008f);
+        float basePitch=-atan2f(2.5f,camDistance+12.0f);
+        float cameraPitch=Clamp(basePitch+camPitchOffset,-.45f,.60f);
         Vector2 cameraForward=Fwd(camYaw);
         while(camDistance>2.6f&&Hit({pos.x-cameraForward.x*camDistance,pos.y-cameraForward.y*camDistance},.55f))camDistance-=.5f;
-        Vector3 cameraTarget={pos.x+cameraForward.x*12.0f,1.5f,pos.y+cameraForward.y*12.0f};
-        Vector3 cameraPosition={pos.x-cameraForward.x*camDistance,1.5f-tanf(cameraPitch)*(camDistance+12.0f),pos.y-cameraForward.y*camDistance};
+        float lookRange=camDistance+12.0f;
+        Vector3 cameraTarget={pos.x+cameraForward.x*12.0f,4.0f+tanf(cameraPitch)*lookRange,pos.y+cameraForward.y*12.0f};
+        Vector3 cameraPosition={pos.x-cameraForward.x*camDistance,4.0f,pos.y-cameraForward.y*camDistance};
         Camera3D cam={cameraPosition,cameraTarget,{0,1,0},in.aim?49.0f:66.0f,CAMERA_PERSPECTIVE};
         Ray aimRay=GetMouseRay({GetScreenWidth()/2.0f,GetScreenHeight()/2.0f},cam);
         Vector2 aimDir=Vector2Normalize({aimRay.direction.x,aimRay.direction.z});
