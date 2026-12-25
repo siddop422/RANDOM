@@ -187,7 +187,7 @@ int main(int argc,char**argv){
             float nextX=0,nextY=0,nextMaxHealth=100,nextHealth=100,nextArmor=25,nextStamina=100;
             bool parsed=false;
             if(o&&fscanf(o,"%15s",signature)==1){
-                if(strcmp(signature,"NEON2")==0){
+                if(std::string(signature)=="NEON2"){
                     parsed=fscanf(o,"%d %d %d %d %d %d %f %f %d %d %d %d %d %f %f %f %f",
                         &nextCash,&nextJob,&nextAmmo[0],&nextAmmo[1],&nextAmmo[2],&nextGun,
                         &nextX,&nextY,&nextReserve[0],&nextReserve[1],&nextReserve[2],
@@ -209,8 +209,8 @@ int main(int argc,char**argv){
                 nextAmmo[2]>=0&&nextAmmo[2]<=GUNS[2].mag&&
                 nextX>=0&&nextY>=0&&nextX<=W&&nextY<=W&&
                 isfinite(nextX)&&isfinite(nextY);
-            if(valid&&strcmp(signature,"NEON2")==0){
-                int nextXpLimit=100+nextLevel*50;
+            if(valid&&std::string(signature)=="NEON2"){
+                long long nextXpLimit=100LL+static_cast<long long>(nextLevel)*50LL;
                 valid=nextReserve[0]>=0&&nextReserve[0]<=100000&&
                     nextReserve[1]>=0&&nextReserve[1]<=100000&&
                     nextReserve[2]>=0&&nextReserve[2]<=100000&&
@@ -225,7 +225,7 @@ int main(int argc,char**argv){
             if(valid&&!Hit({nextX,nextY},.5f)){
                 cash=nextCash;job=nextJob;gun=nextGun;
                 ammo[0]=nextAmmo[0];ammo[1]=nextAmmo[1];ammo[2]=nextAmmo[2];
-                if(strcmp(signature,"NEON2")==0){
+                if(std::string(signature)=="NEON2"){
                     reserve[0]=nextReserve[0];reserve[1]=nextReserve[1];reserve[2]=nextReserve[2];
                     level=nextLevel;xp=nextXp;xpNext=100+level*50;
                     maxHealth=nextMaxHealth;health=nextHealth;armor=nextArmor;stamina=nextStamina;
