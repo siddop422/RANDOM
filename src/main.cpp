@@ -179,13 +179,64 @@ int main(int argc,char**argv){
         if(in.refuel&&inShop&&ride>=0&&cash>=150&&cars[ride].fuel<100){cash-=150;cars[ride].fuel=100;PlaySound(sCash);text="VEHICLE REFUELED";msg=1.6f;}
         stamina=Clamp(stamina+(in.sprint&&ride<0&&in.fwd>0&&stamina>0?-24.0f:15.0f)*dt,0,100);
         if(in.save){FILE*o=fopen("save.txt","w");if(o){fprintf(o,"NEON2 %d %d %d %d %d %d %f %f %d %d %d %d %d %f %f %f %f",cash,job,ammo[0],ammo[1],ammo[2],gun,pos.x,pos.y,reserve[0],reserve[1],reserve[2],level,xp,maxHealth,health,armor,stamina);fclose(o);saved=true;text="GAME SAVED";msg=2;}}
-        if(in.load){FILE*o=fopen("save.txt","r");float x,y;char signature[16]={};loaded=false;
+        if(in.load){
+            FILE*o=fopen("save.txt","r");
+            char signature[16]={};
+            int nextCash=0,nextJob=0,nextAmmo[3]={},nextGun=0;
+            int nextReserve[3]={},nextLevel=1,nextXp=0;
+            float nextX=0,nextY=0,nextMaxHealth=100,nextHealth=100,nextArmor=25,nextStamina=100;
+            bool parsed=false;
             if(o&&fscanf(o,"%15s",signature)==1){
-                if(signature[0]=='N'){if(fscanf(o,"%d %d %d %d %d %d %f %f %d %d %d %d %d %f %f %f %f",&cash,&job,&ammo[0],&ammo[1],&ammo[2],&gun,&x,&y,&reserve[0],&reserve[1],&reserve[2],&level,&xp,&maxHealth,&health,&armor,&stamina)==17)loaded=true;}
-                else{rewind(o);if(fscanf(o,"%d %d %d %d %d %d %f %f",&cash,&job,&ammo[0],&ammo[1],&ammo[2],&gun,&x,&y)==8)loaded=true;}
+                if(strcmp(signature,"NEON2")==0){
+                    parsed=fscanf(o,"%d %d %d %d %d %d %f %f %d %d %d %d %d %f %f %f %f",
+                        &nextCash,&nextJob,&nextAmmo[0],&nextAmmo[1],&nextAmmo[2],&nextGun,
+                        &nextX,&nextY,&nextReserve[0],&nextReserve[1],&nextReserve[2],
+                        &nextLevel,&nextXp,&nextMaxHealth,&nextHealth,&nextArmor,&nextStamina)==17;
+                }else{
+                    rewind(o);
+                    parsed=fscanf(o,"%d %d %d %d %d %d %f %f",
+                        &nextCash,&nextJob,&nextAmmo[0],&nextAmmo[1],&nextAmmo[2],
+                        &nextGun,&nextX,&nextY)==8;
+                }
             }
             if(o)fclose(o);
-            if(loaded){if(ride>=0){cars[ride].driven=false;cars[ride].parked=true;ride=-1;}pos={x,y};xpNext=100+level*50;if(Hit(pos,.5f))pos={200,210};if(job<5)goal={STORY[job].x,STORY[job].z};text="GAME LOADED";msg=2;}
+
+            // Validate the complete snapshot before changing live gameplay state.
+            // A truncated or edited save must never leave partially loaded values.
+            bool valid=parsed&&nextCash>=0&&nextJob>=0&&nextJob<=5&&nextGun>=0&&nextGun<3&&
+                nextAmmo[0]>=0&&nextAmmo[0]<=GUNS[0].mag&&
+                nextAmmo[1]>=0&&nextAmmo[1]<=GUNS[1].mag&&
+                nextAmmo[2]>=0&&nextAmmo[2]<=GUNS[2].mag&&
+                nextX>=0&&nextY>=0&&nextX<=W&&nextY<=W&&
+                isfinite(nextX)&&isfinite(nextY);
+            if(valid&&strcmp(signature,"NEON2")==0){
+                int nextXpLimit=100+nextLevel*50;
+                valid=nextReserve[0]>=0&&nextReserve[0]<=100000&&
+                    nextReserve[1]>=0&&nextReserve[1]<=100000&&
+                    nextReserve[2]>=0&&nextReserve[2]<=100000&&
+                    nextLevel>=1&&nextLevel<=10000&&nextXp>=0&&nextXp<nextXpLimit&&
+                    isfinite(nextMaxHealth)&&isfinite(nextHealth)&&
+                    isfinite(nextArmor)&&isfinite(nextStamina)&&
+                    nextMaxHealth>=1&&nextMaxHealth<=100000&&
+                    nextHealth>0&&nextHealth<=nextMaxHealth&&
+                    nextArmor>=0&&nextArmor<=100&&
+                    nextStamina>=0&&nextStamina<=100;
+            }
+            if(valid&&!Hit({nextX,nextY},.5f)){
+                cash=nextCash;job=nextJob;gun=nextGun;
+                ammo[0]=nextAmmo[0];ammo[1]=nextAmmo[1];ammo[2]=nextAmmo[2];
+                if(strcmp(signature,"NEON2")==0){
+                    reserve[0]=nextReserve[0];reserve[1]=nextReserve[1];reserve[2]=nextReserve[2];
+                    level=nextLevel;xp=nextXp;xpNext=100+level*50;
+                    maxHealth=nextMaxHealth;health=nextHealth;armor=nextArmor;stamina=nextStamina;
+                }
+                if(ride>=0){cars[ride].driven=false;cars[ride].parked=true;ride=-1;}
+                pos={nextX,nextY};
+                if(job<5)goal={STORY[job].x,STORY[job].z};
+                loaded=true;text="GAME LOADED";msg=2;
+            }else{
+                loaded=false;text="SAVE INVALID";msg=2;
+            }
         }
         camYaw+=in.turn*2.2f*dt;
         if(ride>=0){
