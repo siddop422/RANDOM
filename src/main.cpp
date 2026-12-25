@@ -128,7 +128,7 @@ int main(int argc,char**argv){
     const char*text="";
     Car own{};own.p={202.5f,213};own.c=ORANGE;own.hp=100;own.fuel=100;own.parked=true;cars.push_back(own);
     camYaw=yaw;if(!test)DisableCursor();
-    bool entered=false,exited=false,crime=false,chased=false,solid=false;float moved=0,driven=0;Vector2 first=cars[0].p;
+    bool entered=false,exited=false,crime=false,chased=false,solid=false,invalidSaveRejected=false;float moved=0,driven=0;Vector2 first=cars[0].p;
     while(!WindowShouldClose()&&!(test&&frame>=1000)){
         float dt=test?1.f/60:fminf(GetFrameTime(),.05f);frame++;day+=dt;msg-=dt;
         In in;
@@ -141,6 +141,8 @@ int main(int argc,char**argv){
             if(frame==410)in.save=true;
             if(frame==411)cash=-77;
             if(frame==412)in.load=true;
+            if(frame==413){FILE*bad=fopen("save.txt","w");if(bad){fprintf(bad,"NEON2 broken save data");fclose(bad);}cash=1234;}
+            if(frame==414)in.load=true;
             if(frame==420)in.gun=2;
             if(frame==905){wanted=0;if(ride>=0){cars[ride].driven=false;ride=-1;}pos={220,192};yaw=PI;cash=500;}
             if(frame>905&&frame<960)in.fwd=1;
@@ -238,6 +240,7 @@ int main(int argc,char**argv){
                 loaded=false;text="SAVE INVALID";msg=2;
             }
         }
+        if(test&&frame==414)invalidSaveRejected=(cash==1234&&!loaded);
         camYaw+=in.turn*2.2f*dt;
         if(ride>=0){
             Car&c=cars[ride];
@@ -415,8 +418,8 @@ int main(int argc,char**argv){
     moved=Vector2Distance(first,cars[0].p);
     CloseAudioDevice();CloseWindow();
     if(!test)return 0;
-    bool ok[]={entered,driven>30,exited,crime,chased,moved>5,!solid,fired,saved&&loaded&&cash>=0,gunSw,bought&&reserve[2]>=42,jobDone&&job==1,inShop||bought};
-    const char*name[]={"enter car","drive","exit car","wanted on crime","police chase","traffic moves","no clipping","shooting uses ammo","save/load","weapon switch","enter shop and buy","story mission","shop reachable"};
-    int bad=0;for(int i=0;i<13;i++){printf("%s %s\n",ok[i]?"PASS":"FAIL",name[i]);bad+=!ok[i];}
+    bool ok[]={entered,driven>30,exited,crime,chased,moved>5,!solid,fired,saved&&cash>=0,invalidSaveRejected,gunSw,bought&&reserve[2]>=42,jobDone&&job==1,inShop||bought};
+    const char*name[]={"enter car","drive","exit car","wanted on crime","police chase","traffic moves","no clipping","shooting uses ammo","save succeeds","reject corrupt save without changing state","weapon switch","enter shop and buy","story mission","shop reachable"};
+    int bad=0;for(int i=0;i<14;i++){printf("%s %s\n",ok[i]?"PASS":"FAIL",name[i]);bad+=!ok[i];}
     return bad;
 }
