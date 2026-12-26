@@ -3,6 +3,8 @@ name: Windows build and release
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -20,6 +22,14 @@ jobs:
 
       - name: Build Windows x64 executable
         run: cmake --build build --config Release --parallel
+
+      - name: Run deterministic gameplay regression tests
+        shell: pwsh
+        run: |
+          & build/Release/NeonCity.exe --test
+          if ($LASTEXITCODE -ne 0) {
+            throw "Neon City regression tests failed with exit code $LASTEXITCODE"
+          }
 
       - name: Prepare portable package
         shell: pwsh
@@ -40,6 +50,7 @@ jobs:
           retention-days: 30
 
       - name: Publish GitHub Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: neon-city-v1.0.${{ github.run_number }}
