@@ -144,7 +144,7 @@ int main(int argc,char**argv){
             if(frame==413){FILE*bad=fopen("save.txt","w");if(bad){fprintf(bad,"NEON2 broken save data");fclose(bad);}cash=1234;}
             if(frame==414)in.load=true;
             if(frame==420)in.gun=2;
-            if(frame==905){wanted=0;if(ride>=0){cars[ride].driven=false;ride=-1;}pos={220,192};yaw=PI;cash=500;}
+            if(frame==905){wanted=0;if(ride>=0){cars[ride].driven=false;ride=-1;}pos={220,192};yaw=PI;camYaw=PI;cash=500;}
             if(frame>905&&frame<960)in.fwd=1;
             if(frame==961)in.buy=true;
             if(frame==965)pos=goal;
