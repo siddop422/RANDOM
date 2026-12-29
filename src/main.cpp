@@ -407,8 +407,14 @@ int main(int argc,char**argv){
         if(showMap){
             int mx=GetScreenWidth()-180,my=20;float s=160/W;
             DrawRectangle(mx-8,my-8,176,176,Fade(BLACK,.6f));
-            for(int i=0;i<=N;i++){DrawLine(mx+i*B*s,my,mx+i*B*s,my+160,GRAY);DrawLine(mx,my+i*B*s,mx+160,my+i*B*s,GRAY);}
-            auto Dot=[&](Vector2 p,Color c){DrawCircle(mx+p.x*s,my+p.y*s,4,c);};
+            for(int i=0;i<=N;i++){
+                int grid=static_cast<int>(lroundf(i*B*s));
+                DrawLine(mx+grid,my,mx+grid,my+160,GRAY);
+                DrawLine(mx,my+grid,mx+160,my+grid,GRAY);
+            }
+            auto Dot=[&](Vector2 p,Color c){
+                DrawCircle(mx+static_cast<int>(lroundf(p.x*s)),my+static_cast<int>(lroundf(p.y*s)),4,c);
+            };
             Dot(goal,GOLD);for(auto&c:cars)if(c.cop)Dot(c.p,BLUE);Dot(pos,RED);
         }
         if(msg>0)DrawText(text,GetScreenWidth()/2-MeasureText(text,50)/2,200,50,GOLD);
