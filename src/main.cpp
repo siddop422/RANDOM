@@ -325,7 +325,8 @@ int main(int argc,char**argv){
             float d=Vector2Distance(c.p,pos);bool chase=c.cop&&wanted>0;
             if(chase&&d<30){near30=true;chased=true;if(!IsSoundPlaying(sSiren)){SetSoundPitch(sSiren,1+(frame/30%2)*.3f);PlaySound(sSiren);}}
             if(chase&&d>150){Car n=Traffic((int)Clamp(roundf(pos.x/B)+1,0,N),(int)Clamp(roundf(pos.y/B)+1,0,N),true);c=n;continue;}
-            Vector2 target=Node(c);bool direct=chase&&d<22;if(direct)target=pos;
+            Vector2 target=Node(c);bool direct=chase&&d<22;
+            if(direct)target=pos;
             if(!direct&&Vector2Distance(c.p,target)<2){NextNode(c,chase?&pos:nullptr);target=Node(c);}
             Vector2 to=Vector2Subtract(target,c.p);
             c.h=Turn(c.h,atan2f(to.x,to.y),Clamp(8*dt,0,1));
@@ -337,7 +338,17 @@ int main(int argc,char**argv){
             c.v=stop?0:(chase?19.f:10.f);
             float step=fminf(c.v*dt,Vector2Length(to));
             Vector2 n=Vector2Add(c.p,Vector2Scale(Fwd(c.h),step));
-            if(!direct||!Hit(n,1))c.p=n;
+            // A direct pursuit line can run into a building. Rejoin the road
+            // waypoint route instead of freezing the police car against cover.
+            if(direct&&Hit(n,1)){
+                direct=false;
+                target=Node(c);
+                to=Vector2Subtract(target,c.p);
+                c.h=Turn(c.h,atan2f(to.x,to.y),Clamp(8*dt,0,1));
+                step=fminf(10.f*dt,Vector2Length(to));
+                n=Vector2Add(c.p,Vector2Scale(Fwd(c.h),step));
+            }
+            if(!Hit(n,1))c.p=n;
             if(chase&&Vector2Distance(c.p,pos)<3.5f){touching=true;if(ride>=0){float damage=6*dt;float blocked=fminf(armor,damage);armor-=blocked;health-=damage-blocked;}}
         }
         for(auto&p:peds){
