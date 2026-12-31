@@ -128,7 +128,7 @@ int main(int argc,char**argv){
     const char*text="";
     Car own{};own.p={202.5f,213};own.c=ORANGE;own.hp=100;own.fuel=100;own.parked=true;cars.push_back(own);
     camYaw=yaw;if(!test)DisableCursor();
-    bool entered=false,exited=false,crime=false,chased=false,solid=false,invalidSaveRejected=false;float moved=0,driven=0;Vector2 first=cars[0].p;
+    bool entered=false,exited=false,crime=false,chased=false,solid=false,invalidSaveRejected=false,policeRecovered=false;int recoveryCop=-1;Vector2 recoveryStart{};float moved=0,driven=0;Vector2 first=cars[0].p;
     while(!WindowShouldClose()&&!(test&&frame>=1000)){
         float dt=test?1.f/60:fminf(GetFrameTime(),.05f);frame++;day+=dt;msg-=dt;
         In in;
@@ -144,6 +144,21 @@ int main(int argc,char**argv){
             if(frame==413){FILE*bad=fopen("save.txt","w");if(bad){fprintf(bad,"NEON2 broken save data");fclose(bad);}cash=1234;}
             if(frame==414)in.load=true;
             if(frame==420)in.gun=2;
+            // Exercise police obstacle recovery in a deterministic, isolated street.
+            if(frame==700){
+                for(auto&c:cars)if(c.cop)c.parked=true;
+                boxes.push_back({20,20,6,12,10,0});
+                Car testCop{};testCop.p={10,20};testCop.h=PI/2;testCop.cop=true;
+                testCop.hp=100;testCop.fuel=100;testCop.ix=0;testCop.iz=1;testCop.dx=1;testCop.dz=0;
+                cars.push_back(testCop);recoveryCop=(int)cars.size()-1;recoveryStart=testCop.p;
+                pos={30,20};wanted=1;calm=0;
+            }
+            if(frame==760&&recoveryCop>=0)
+                policeRecovered=Vector2Distance(cars[recoveryCop].p,recoveryStart)>.5f;
+            if(frame==761){
+                wanted=0;if(recoveryCop>=0)cars[recoveryCop].parked=true;
+                if(!boxes.empty())boxes.pop_back();
+            }
             if(frame==905){wanted=0;if(ride>=0){cars[ride].driven=false;ride=-1;}pos={220,192};yaw=PI;camYaw=PI;cash=500;}
             if(frame>905&&frame<960)in.fwd=1;
             if(frame==961)in.buy=true;
@@ -435,8 +450,8 @@ int main(int argc,char**argv){
     moved=Vector2Distance(first,cars[0].p);
     CloseAudioDevice();CloseWindow();
     if(!test)return 0;
-    bool ok[]={entered,driven>30,exited,crime,chased,moved>5,!solid,fired,saved&&cash>=0,invalidSaveRejected,gunSw,bought&&reserve[2]>=42,jobDone&&job==1,inShop||bought};
-    const char*name[]={"enter car","drive","exit car","wanted on crime","police chase","traffic moves","no clipping","shooting uses ammo","save succeeds","reject corrupt save without changing state","weapon switch","enter shop and buy","story mission","shop reachable"};
-    int bad=0;for(int i=0;i<14;i++){printf("%s %s\n",ok[i]?"PASS":"FAIL",name[i]);bad+=!ok[i];}
+    bool ok[]={entered,driven>30,exited,crime,chased,moved>5,!solid,fired,saved&&cash>=0,invalidSaveRejected,gunSw,bought&&reserve[2]>=42,jobDone&&job==1,inShop||bought,policeRecovered};
+    const char*name[]={"enter car","drive","exit car","wanted on crime","police chase","traffic moves","no clipping","shooting uses ammo","save succeeds","reject corrupt save without changing state","weapon switch","enter shop and buy","story mission","shop reachable","police recovers around obstacle"};
+    int bad=0;for(int i=0;i<15;i++){printf("%s %s\n",ok[i]?"PASS":"FAIL",name[i]);bad+=!ok[i];}
     return bad;
 }
