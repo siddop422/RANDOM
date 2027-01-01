@@ -128,7 +128,7 @@ int main(int argc,char**argv){
     const char*text="";
     Car own{};own.p={202.5f,213};own.c=ORANGE;own.hp=100;own.fuel=100;own.parked=true;cars.push_back(own);
     camYaw=yaw;if(!test)DisableCursor();
-    bool entered=false,exited=false,crime=false,chased=false,solid=false,invalidSaveRejected=false,policeRecovered=false;int recoveryCop=-1;Vector2 recoveryStart{};float moved=0,driven=0;Vector2 first=cars[0].p;
+    bool entered=false,exited=false,crime=false,chased=false,solid=false,invalidSaveRejected=false,policeRecovered=false,copAvoidedTraffic=false;int recoveryCop=-1,trafficTestCop=-1;Vector2 recoveryStart{},trafficCopStart{};float moved=0,driven=0;Vector2 first=cars[0].p;
     while(!WindowShouldClose()&&!(test&&frame>=1000)){
         float dt=test?1.f/60:fminf(GetFrameTime(),.05f);frame++;day+=dt;msg-=dt;
         In in;
@@ -159,6 +159,18 @@ int main(int argc,char**argv){
                 wanted=0;if(recoveryCop>=0)cars[recoveryCop].parked=true;
                 if(!boxes.empty())boxes.pop_back();
             }
+            // Keep a parked traffic vehicle directly in front of a pursuing cop.
+            if(frame==800){
+                for(auto&c:cars)c.parked=true;
+                Car blocker{};blocker.p={13,40};blocker.h=PI/2;blocker.parked=true;cars.push_back(blocker);
+                Car testCop{};testCop.p={10,40};testCop.h=PI/2;testCop.cop=true;
+                testCop.hp=100;testCop.fuel=100;testCop.ix=0;testCop.iz=1;testCop.dx=1;testCop.dz=0;
+                cars.push_back(testCop);trafficTestCop=(int)cars.size()-1;trafficCopStart=testCop.p;
+                pos={30,40};wanted=1;calm=0;
+            }
+            if(frame==830&&trafficTestCop>=0)
+                copAvoidedTraffic=Vector2Distance(cars[trafficTestCop].p,trafficCopStart)<.1f;
+            if(frame==831){wanted=0;if(trafficTestCop>=0)cars[trafficTestCop].parked=true;}
             if(frame==905){wanted=0;if(ride>=0){cars[ride].driven=false;ride=-1;}pos={220,192};yaw=PI;camYaw=PI;cash=500;}
             if(frame>905&&frame<960)in.fwd=1;
             if(frame==961)in.buy=true;
@@ -346,10 +358,11 @@ int main(int argc,char**argv){
             Vector2 to=Vector2Subtract(target,c.p);
             c.h=Turn(c.h,atan2f(to.x,to.y),Clamp(8*dt,0,1));
             bool stop=false;Vector2 ahead=Vector2Add(c.p,Vector2Scale(Fwd(c.h),4));
-            if(!chase){
-                if(Vector2Distance(ahead,pos)<3)stop=true;
-                for(int j=0;j<(int)cars.size();j++)if(j!=i&&Vector2Distance(ahead,cars[j].p)<2.5f&&cosf(c.h-cars[j].h)>.7f)stop=true;
-            }
+            if(!chase&&Vector2Distance(ahead,pos)<3)stop=true;
+            // Pursuing police must still respect occupied road space. Without
+            // this check they drive through traffic instead of queuing safely.
+            for(int j=0;j<(int)cars.size();j++)
+                if(j!=i&&Vector2Distance(ahead,cars[j].p)<2.5f&&cosf(c.h-cars[j].h)>.7f)stop=true;
             c.v=stop?0:(chase?19.f:10.f);
             float step=fminf(c.v*dt,Vector2Length(to));
             Vector2 n=Vector2Add(c.p,Vector2Scale(Fwd(c.h),step));
@@ -450,8 +463,8 @@ int main(int argc,char**argv){
     moved=Vector2Distance(first,cars[0].p);
     CloseAudioDevice();CloseWindow();
     if(!test)return 0;
-    bool ok[]={entered,driven>30,exited,crime,chased,moved>5,!solid,fired,saved&&cash>=0,invalidSaveRejected,gunSw,bought&&reserve[2]>=42,jobDone&&job==1,inShop||bought,policeRecovered};
-    const char*name[]={"enter car","drive","exit car","wanted on crime","police chase","traffic moves","no clipping","shooting uses ammo","save succeeds","reject corrupt save without changing state","weapon switch","enter shop and buy","story mission","shop reachable","police recovers around obstacle"};
-    int bad=0;for(int i=0;i<15;i++){printf("%s %s\n",ok[i]?"PASS":"FAIL",name[i]);bad+=!ok[i];}
+    bool ok[]={entered,driven>30,exited,crime,chased,moved>5,!solid,fired,saved&&cash>=0,invalidSaveRejected,gunSw,bought&&reserve[2]>=42,jobDone&&job==1,inShop||bought,policeRecovered,copAvoidedTraffic};
+    const char*name[]={"enter car","drive","exit car","wanted on crime","police chase","traffic moves","no clipping","shooting uses ammo","save succeeds","reject corrupt save without changing state","weapon switch","enter shop and buy","story mission","shop reachable","police recovers around obstacle","police avoids stopped traffic"};
+    int bad=0;for(int i=0;i<16;i++){printf("%s %s\n",ok[i]?"PASS":"FAIL",name[i]);bad+=!ok[i];}
     return bad;
 }
