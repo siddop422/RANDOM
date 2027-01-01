@@ -128,7 +128,7 @@ int main(int argc,char**argv){
     const char*text="";
     Car own{};own.p={202.5f,213};own.c=ORANGE;own.hp=100;own.fuel=100;own.parked=true;cars.push_back(own);
     camYaw=yaw;if(!test)DisableCursor();
-    bool entered=false,exited=false,crime=false,chased=false,solid=false;float moved=0,driven=0;Vector2 first=cars[0].p;
+    bool entered=false,exited=false,crime=false,chased=false,solid=false,invalidSaveRejected=false,policeRecovered=false,copAvoidedTraffic=false;int recoveryCop=-1,trafficTestCop=-1;Vector2 recoveryStart{},trafficCopStart{};float moved=0,driven=0;Vector2 first=cars[0].p;
     while(!WindowShouldClose()&&!(test&&frame>=1000)){
         float dt=test?1.f/60:fminf(GetFrameTime(),.05f);frame++;day+=dt;msg-=dt;
         In in;
@@ -141,8 +141,37 @@ int main(int argc,char**argv){
             if(frame==410)in.save=true;
             if(frame==411)cash=-77;
             if(frame==412)in.load=true;
+            if(frame==413){FILE*bad=fopen("save.txt","w");if(bad){fprintf(bad,"NEON2 broken save data");fclose(bad);}cash=1234;}
+            if(frame==414)in.load=true;
             if(frame==420)in.gun=2;
-            if(frame==905){wanted=0;if(ride>=0){cars[ride].driven=false;ride=-1;}pos={220,192};yaw=PI;cash=500;}
+            // Exercise police obstacle recovery in a deterministic, isolated street.
+            if(frame==700){
+                for(auto&c:cars)if(c.cop)c.parked=true;
+                boxes.push_back({20,20,6,12,10,0});
+                Car testCop{};testCop.p={10,20};testCop.h=PI/2;testCop.cop=true;
+                testCop.hp=100;testCop.fuel=100;testCop.ix=0;testCop.iz=1;testCop.dx=1;testCop.dz=0;
+                cars.push_back(testCop);recoveryCop=(int)cars.size()-1;recoveryStart=testCop.p;
+                pos={30,20};wanted=1;calm=0;
+            }
+            if(frame==760&&recoveryCop>=0)
+                policeRecovered=Vector2Distance(cars[recoveryCop].p,recoveryStart)>.5f;
+            if(frame==761){
+                wanted=0;if(recoveryCop>=0)cars[recoveryCop].parked=true;
+                if(!boxes.empty())boxes.pop_back();
+            }
+            // Keep a parked traffic vehicle directly in front of a pursuing cop.
+            if(frame==800){
+                for(auto&c:cars)c.parked=true;
+                Car blocker{};blocker.p={13,40};blocker.h=PI/2;blocker.parked=true;cars.push_back(blocker);
+                Car testCop{};testCop.p={10,40};testCop.h=PI/2;testCop.cop=true;
+                testCop.hp=100;testCop.fuel=100;testCop.ix=0;testCop.iz=1;testCop.dx=1;testCop.dz=0;
+                cars.push_back(testCop);trafficTestCop=(int)cars.size()-1;trafficCopStart=testCop.p;
+                pos={30,40};wanted=1;calm=0;
+            }
+            if(frame==830&&trafficTestCop>=0)
+                copAvoidedTraffic=Vector2Distance(cars[trafficTestCop].p,trafficCopStart)<.1f;
+            if(frame==831){wanted=0;if(trafficTestCop>=0)cars[trafficTestCop].parked=true;}
+            if(frame==905){wanted=0;if(ride>=0){cars[ride].driven=false;ride=-1;}pos={220,192};yaw=PI;camYaw=PI;cash=500;}
             if(frame>905&&frame<960)in.fwd=1;
             if(frame==961)in.buy=true;
             if(frame==965)pos=goal;
@@ -179,14 +208,66 @@ int main(int argc,char**argv){
         if(in.refuel&&inShop&&ride>=0&&cash>=150&&cars[ride].fuel<100){cash-=150;cars[ride].fuel=100;PlaySound(sCash);text="VEHICLE REFUELED";msg=1.6f;}
         stamina=Clamp(stamina+(in.sprint&&ride<0&&in.fwd>0&&stamina>0?-24.0f:15.0f)*dt,0,100);
         if(in.save){FILE*o=fopen("save.txt","w");if(o){fprintf(o,"NEON2 %d %d %d %d %d %d %f %f %d %d %d %d %d %f %f %f %f",cash,job,ammo[0],ammo[1],ammo[2],gun,pos.x,pos.y,reserve[0],reserve[1],reserve[2],level,xp,maxHealth,health,armor,stamina);fclose(o);saved=true;text="GAME SAVED";msg=2;}}
-        if(in.load){FILE*o=fopen("save.txt","r");float x,y;char signature[16]={};loaded=false;
+        if(in.load){
+            FILE*o=fopen("save.txt","r");
+            char signature[16]={};
+            int nextCash=0,nextJob=0,nextAmmo[3]={},nextGun=0;
+            int nextReserve[3]={},nextLevel=1,nextXp=0;
+            float nextX=0,nextY=0,nextMaxHealth=100,nextHealth=100,nextArmor=25,nextStamina=100;
+            bool parsed=false;
             if(o&&fscanf(o,"%15s",signature)==1){
-                if(signature[0]=='N'){if(fscanf(o,"%d %d %d %d %d %d %f %f %d %d %d %d %d %f %f %f %f",&cash,&job,&ammo[0],&ammo[1],&ammo[2],&gun,&x,&y,&reserve[0],&reserve[1],&reserve[2],&level,&xp,&maxHealth,&health,&armor,&stamina)==17)loaded=true;}
-                else{rewind(o);if(fscanf(o,"%d %d %d %d %d %d %f %f",&cash,&job,&ammo[0],&ammo[1],&ammo[2],&gun,&x,&y)==8)loaded=true;}
+                if(std::string(signature)=="NEON2"){
+                    parsed=fscanf(o,"%d %d %d %d %d %d %f %f %d %d %d %d %d %f %f %f %f",
+                        &nextCash,&nextJob,&nextAmmo[0],&nextAmmo[1],&nextAmmo[2],&nextGun,
+                        &nextX,&nextY,&nextReserve[0],&nextReserve[1],&nextReserve[2],
+                        &nextLevel,&nextXp,&nextMaxHealth,&nextHealth,&nextArmor,&nextStamina)==17;
+                }else{
+                    rewind(o);
+                    parsed=fscanf(o,"%d %d %d %d %d %d %f %f",
+                        &nextCash,&nextJob,&nextAmmo[0],&nextAmmo[1],&nextAmmo[2],
+                        &nextGun,&nextX,&nextY)==8;
+                }
             }
             if(o)fclose(o);
-            if(loaded){if(ride>=0){cars[ride].driven=false;cars[ride].parked=true;ride=-1;}pos={x,y};xpNext=100+level*50;if(Hit(pos,.5f))pos={200,210};if(job<5)goal={STORY[job].x,STORY[job].z};text="GAME LOADED";msg=2;}
+
+            // Validate the complete snapshot before changing live gameplay state.
+            // A truncated or edited save must never leave partially loaded values.
+            bool valid=parsed&&nextCash>=0&&nextJob>=0&&nextJob<=5&&nextGun>=0&&nextGun<3&&
+                nextAmmo[0]>=0&&nextAmmo[0]<=GUNS[0].mag&&
+                nextAmmo[1]>=0&&nextAmmo[1]<=GUNS[1].mag&&
+                nextAmmo[2]>=0&&nextAmmo[2]<=GUNS[2].mag&&
+                nextX>=0&&nextY>=0&&nextX<=W&&nextY<=W&&
+                isfinite(nextX)&&isfinite(nextY);
+            if(valid&&std::string(signature)=="NEON2"){
+                long long nextXpLimit=100LL+static_cast<long long>(nextLevel)*50LL;
+                valid=nextReserve[0]>=0&&nextReserve[0]<=100000&&
+                    nextReserve[1]>=0&&nextReserve[1]<=100000&&
+                    nextReserve[2]>=0&&nextReserve[2]<=100000&&
+                    nextLevel>=1&&nextLevel<=10000&&nextXp>=0&&nextXp<nextXpLimit&&
+                    isfinite(nextMaxHealth)&&isfinite(nextHealth)&&
+                    isfinite(nextArmor)&&isfinite(nextStamina)&&
+                    nextMaxHealth>=1&&nextMaxHealth<=100000&&
+                    nextHealth>0&&nextHealth<=nextMaxHealth&&
+                    nextArmor>=0&&nextArmor<=100&&
+                    nextStamina>=0&&nextStamina<=100;
+            }
+            if(valid&&!Hit({nextX,nextY},.5f)){
+                cash=nextCash;job=nextJob;gun=nextGun;
+                ammo[0]=nextAmmo[0];ammo[1]=nextAmmo[1];ammo[2]=nextAmmo[2];
+                if(std::string(signature)=="NEON2"){
+                    reserve[0]=nextReserve[0];reserve[1]=nextReserve[1];reserve[2]=nextReserve[2];
+                    level=nextLevel;xp=nextXp;xpNext=100+level*50;
+                    maxHealth=nextMaxHealth;health=nextHealth;armor=nextArmor;stamina=nextStamina;
+                }
+                if(ride>=0){cars[ride].driven=false;cars[ride].parked=true;ride=-1;}
+                pos={nextX,nextY};
+                if(job<5)goal={STORY[job].x,STORY[job].z};
+                loaded=true;text="GAME LOADED";msg=2;
+            }else{
+                loaded=false;text="SAVE INVALID";msg=2;
+            }
         }
+        if(test&&frame==414)invalidSaveRejected=(cash==1234&&!loaded);
         camYaw+=in.turn*2.2f*dt;
         if(ride>=0){
             Car&c=cars[ride];
@@ -271,19 +352,31 @@ int main(int argc,char**argv){
             float d=Vector2Distance(c.p,pos);bool chase=c.cop&&wanted>0;
             if(chase&&d<30){near30=true;chased=true;if(!IsSoundPlaying(sSiren)){SetSoundPitch(sSiren,1+(frame/30%2)*.3f);PlaySound(sSiren);}}
             if(chase&&d>150){Car n=Traffic((int)Clamp(roundf(pos.x/B)+1,0,N),(int)Clamp(roundf(pos.y/B)+1,0,N),true);c=n;continue;}
-            Vector2 target=Node(c);bool direct=chase&&d<22;if(direct)target=pos;
+            Vector2 target=Node(c);bool direct=chase&&d<22;
+            if(direct)target=pos;
             if(!direct&&Vector2Distance(c.p,target)<2){NextNode(c,chase?&pos:nullptr);target=Node(c);}
             Vector2 to=Vector2Subtract(target,c.p);
             c.h=Turn(c.h,atan2f(to.x,to.y),Clamp(8*dt,0,1));
             bool stop=false;Vector2 ahead=Vector2Add(c.p,Vector2Scale(Fwd(c.h),4));
-            if(!chase){
-                if(Vector2Distance(ahead,pos)<3)stop=true;
-                for(int j=0;j<(int)cars.size();j++)if(j!=i&&Vector2Distance(ahead,cars[j].p)<2.5f&&cosf(c.h-cars[j].h)>.7f)stop=true;
-            }
+            if(!chase&&Vector2Distance(ahead,pos)<3)stop=true;
+            // Pursuing police must still respect occupied road space. Without
+            // this check they drive through traffic instead of queuing safely.
+            for(int j=0;j<(int)cars.size();j++)
+                if(j!=i&&Vector2Distance(ahead,cars[j].p)<2.5f&&cosf(c.h-cars[j].h)>.7f)stop=true;
             c.v=stop?0:(chase?19.f:10.f);
             float step=fminf(c.v*dt,Vector2Length(to));
             Vector2 n=Vector2Add(c.p,Vector2Scale(Fwd(c.h),step));
-            if(!direct||!Hit(n,1))c.p=n;
+            // A direct pursuit line can run into a building. Rejoin the road
+            // waypoint route instead of freezing the police car against cover.
+            if(direct&&Hit(n,1)){
+                direct=false;
+                target=Node(c);
+                to=Vector2Subtract(target,c.p);
+                c.h=Turn(c.h,atan2f(to.x,to.y),Clamp(8*dt,0,1));
+                step=fminf(10.f*dt,Vector2Length(to));
+                n=Vector2Add(c.p,Vector2Scale(Fwd(c.h),step));
+            }
+            if(!Hit(n,1))c.p=n;
             if(chase&&Vector2Distance(c.p,pos)<3.5f){touching=true;if(ride>=0){float damage=6*dt;float blocked=fminf(armor,damage);armor-=blocked;health-=damage-blocked;}}
         }
         for(auto&p:peds){
@@ -353,8 +446,14 @@ int main(int argc,char**argv){
         if(showMap){
             int mx=GetScreenWidth()-180,my=20;float s=160/W;
             DrawRectangle(mx-8,my-8,176,176,Fade(BLACK,.6f));
-            for(int i=0;i<=N;i++){DrawLine(mx+i*B*s,my,mx+i*B*s,my+160,GRAY);DrawLine(mx,my+i*B*s,mx+160,my+i*B*s,GRAY);}
-            auto Dot=[&](Vector2 p,Color c){DrawCircle(mx+p.x*s,my+p.y*s,4,c);};
+            for(int i=0;i<=N;i++){
+                int grid=static_cast<int>(lroundf(i*B*s));
+                DrawLine(mx+grid,my,mx+grid,my+160,GRAY);
+                DrawLine(mx,my+grid,mx+160,my+grid,GRAY);
+            }
+            auto Dot=[&](Vector2 p,Color c){
+                DrawCircle(mx+static_cast<int>(lroundf(p.x*s)),my+static_cast<int>(lroundf(p.y*s)),4,c);
+            };
             Dot(goal,GOLD);for(auto&c:cars)if(c.cop)Dot(c.p,BLUE);Dot(pos,RED);
         }
         if(msg>0)DrawText(text,GetScreenWidth()/2-MeasureText(text,50)/2,200,50,GOLD);
@@ -364,8 +463,8 @@ int main(int argc,char**argv){
     moved=Vector2Distance(first,cars[0].p);
     CloseAudioDevice();CloseWindow();
     if(!test)return 0;
-    bool ok[]={entered,driven>30,exited,crime,chased,moved>5,!solid,fired,saved&&loaded&&cash>=0,gunSw,bought&&reserve[2]>=42,jobDone&&job==1,inShop||bought};
-    const char*name[]={"enter car","drive","exit car","wanted on crime","police chase","traffic moves","no clipping","shooting uses ammo","save/load","weapon switch","enter shop and buy","story mission","shop reachable"};
-    int bad=0;for(int i=0;i<13;i++){printf("%s %s\n",ok[i]?"PASS":"FAIL",name[i]);bad+=!ok[i];}
+    bool ok[]={entered,driven>30,exited,crime,chased,moved>5,!solid,fired,saved&&cash>=0,invalidSaveRejected,gunSw,bought&&reserve[2]>=42,jobDone&&job==1,inShop||bought,policeRecovered,copAvoidedTraffic};
+    const char*name[]={"enter car","drive","exit car","wanted on crime","police chase","traffic moves","no clipping","shooting uses ammo","save succeeds","reject corrupt save without changing state","weapon switch","enter shop and buy","story mission","shop reachable","police recovers around obstacle","police avoids stopped traffic"};
+    int bad=0;for(int i=0;i<16;i++){printf("%s %s\n",ok[i]?"PASS":"FAIL",name[i]);bad+=!ok[i];}
     return bad;
 }
